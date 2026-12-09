@@ -1,0 +1,161 @@
+"use client";
+
+import { BookOpen, Download, FileText, ShieldCheck, Sparkles, Target } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, download, tags, toggle } from "../lib/workspace";
+import type { Job, Profile, Workspace } from "../lib/workspace";
+import { Button } from "./ui";
+
+export function ProfileForm({ profile, busy, onSave, onBlacklist, onExport, onDelete, onSignOut }: {
+  profile: Profile; busy: boolean; onSave: (profile: Profile) => void; onBlacklist: () => void;
+  onExport: () => void; onDelete: () => void; onSignOut?: () => void;
+}) {
+  return <><form className="panel stack" onSubmit={(event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const value = (name: string) => String(form.get(name) ?? "");
+    onSave({
+      ...profile, name: value("name"), education: value("education"), graduation: Number(value("graduation")) || null,
+      skills: tags(value("skills")), locations: tags(value("locations")), annual_ctc: Number(value("annual")),
+      stipend: Number(value("stipend")), interests: form.getAll("interest").map(String), placement: form.has("placement"),
+    });
+  }}>
+    <h2>Education and preferences</h2>
+    <div className="form-grid">
+      <label>Name<input name="name" defaultValue={profile.name} maxLength={120} /></label>
+      <label>Education<input name="education" defaultValue={profile.education} placeholder="Degree or program" maxLength={120} /></label>
+      <label>Graduation year<input name="graduation" type="number" min="1950" max="2100" defaultValue={profile.graduation ?? ""} /></label>
+      <label>Preferred locations<input name="locations" defaultValue={profile.locations.join(", ")} placeholder="Bengaluru, Pune, Remote" /></label>
+      <label>Minimum annual CTC (₹)<input name="annual" type="number" min="0" max="100000000" defaultValue={profile.annual_ctc} /></label>
+      <label>Minimum monthly internship stipend (₹)<input name="stipend" type="number" min="0" max="100000000" defaultValue={profile.stipend} /></label>
+    </div>
+    <label>Skills, separated by commas<input name="skills" defaultValue={profile.skills.join(", ")} placeholder="Python, SQL, Figma" /></label>
+    <div className="actions">{["Full-time", "Internship"].map((interest) => <label className="check" key={interest}><input type="checkbox" name="interest" value={interest} defaultChecked={profile.interests.includes(interest)} />{interest}</label>)}
+      <label className="check"><input type="checkbox" name="placement" defaultChecked={profile.placement} />Final-year placement preference</label></div>
+    <Button className="primary" disabled={busy}>Save profile</Button>
+  </form><section className="panel stack secondary-panel"><h2>Workspace controls</h2><div className="actions"><Button onClick={onBlacklist}>Blocked companies</Button><Button onClick={onExport}><Download size={16} /> Export data</Button><Button className="danger" onClick={onDelete}>Delete workspace data</Button>{onSignOut && <Button onClick={onSignOut}>Sign out</Button>}</div></section></>;
+}
+
+const tools = [
+  { id: "skills", title: "Skill gap", icon: Target },
+  { id: "resume", title: "Resume studio", icon: FileText },
+  { id: "assistant", title: "AI assistant", icon: Sparkles },
+  { id: "interview", title: "Interview practice", icon: BookOpen },
+  { id: "risk", title: "Link risk", icon: ShieldCheck },
+] as const;
+
+export function Career({ token, jobs, workspace, busy, onSave }: {
+  token: string; jobs: Job[]; workspace: Workspace; busy: boolean;
+  onSave: (workspace: Workspace, success?: string) => void;
+}) {
+  const [tool, setTool] = useState<(typeof tools)[number]["id"]>("skills");
+  const [chosen, setChosen] = useState("");
+  const [resume, setResume] = useState(workspace.profile.resume);
+  const [output, setOutput] = useState("");
+  const [pending, setPending] = useState(false);
+  const job = jobs.find((item) => item.id === chosen) ?? jobs[0];
+
+  async function run(path: string, payload: unknown) {
+    setPending(true); setOutput("");
+    try {
+      const result = await api<{ text?: string; flags?: string[]; scope?: string; skills?: string[]; headings?: string[] }>(token, path, { method: "POST", body: JSON.stringify(payload) });
+      if (result.skills && result.headings) {
+        setOutput(`Skills found: ${result.skills.join(", ") || "None"}
+Sections found: ${result.headings.join(", ") || "None"}`);
+        return;
+      }
+      setOutput(result.text ?? [result.flags?.length ? result.flags.join("\n") : "No listed URL risk indicators found.", result.scope].filter(Boolean).join("\n\n"));
+    } catch (error) { setOutput((error as Error).message); }
+    finally { setPending(false); }
+  }
+
+  return <><nav className="tool-nav" aria-label="Career toolkit">{tools.map(({ id, title, icon: Icon }) => <Button key={id} aria-pressed={tool === id} onClick={() => { setTool(id); setOutput(""); }} disabled={pending}><Icon size={17} />{title}</Button>)}</nav>
+    <section className="panel stack">
+      {(tool === "skills" || tool === "assistant") && <label>Target role<select value={job?.id ?? ""} onChange={(event) => setChosen(event.target.value)}>
+        {!jobs.length && <option value="">No roles available</option>}{jobs.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}
+      {tool === "skills" && <><h2>Skills and learning plan</h2>{job ? <>
+        <p className="muted">Matched skills: {job.match.matched.join(", ") || "Add skills in your profile to compare."}</p>
+        {job.match.missing.length ? <ol className="roadmap">{job.match.missing.map((skill) => {
+          const key = `${job.id}:${skill}`;
+          return <li key={key}><label className="check"><input type="checkbox" checked={workspace.progress.includes(key)} disabled={busy} onChange={() => onSave({ ...workspace, progress: toggle(workspace.progress, key) })} /><span><strong>Practice {skill}</strong><br /><small>Complete an introductory lesson and create a small example you can explain in an interview.</small></span></label></li>;
+        })}</ol> : <p>All listed role skills are in your profile.</p>}</> : <p>No role is available to compare.</p>}</>}
+      {tool === "resume" && <><h2>Resume studio</h2><label>Resume text<textarea rows={12} maxLength={12000} value={resume} onChange={(event) => setResume(event.target.value)} placeholder={"Education\nProjects\nExperience\nSkills"} /></label><div className="actions">
+        <Button className="primary" disabled={busy} onClick={() => onSave({ ...workspace, profile: { ...workspace.profile, resume } })}>Save resume</Button>
+        <Button disabled={!resume.trim() || pending} onClick={() => run("resume/analyze", { text: resume })}>Analyze text</Button>
+        <Button disabled={!resume.trim()} onClick={() => download("resume.txt", resume)}><Download size={16} /> Export text</Button>
+        <Button disabled={!resume.trim() || pending} onClick={() => run("ai", { action: "resume", prompt: resume.slice(0, 4000) })}>Suggest improvements</Button></div></>}
+      {(tool === "assistant" || tool === "interview") && <form className="stack" onSubmit={(event) => {
+        event.preventDefault(); const form = new FormData(event.currentTarget);
+        void run("ai", { action: form.get("action"), prompt: [form.get("category"), form.get("prompt")].filter(Boolean).join(": "), job_id: job?.id });
+      }}>
+        <h2>{tool === "assistant" ? "Career assistant" : "Text interview practice"}</h2>
+        <label>Task<select name="action" key={tool}>{tool === "assistant" ? <><option value="career">Career advice</option><option value="cover">Job-specific cover letter</option></> : <><option value="interview">Generate a question</option><option value="feedback">Evaluate my answer</option></>}</select></label>
+        {tool === "interview" && <label>Interview category<select name="category">{["Technical", "HR", "Aptitude", "Coding"].map((type) => <option key={type}>{type}</option>)}</select></label>}
+        <label>{tool === "assistant" ? "What would you like help with?" : "Topic or answer"}<textarea name="prompt" maxLength={3900} rows={5} /></label>
+        <p className="muted">Generating sends the relevant profile text and your request to the configured model provider.</p><Button className="primary" disabled={pending}><Sparkles size={16} /> Generate</Button>
+      </form>}
+      {tool === "risk" && <form className="stack" onSubmit={(event) => {
+        event.preventDefault(); void run("link-risk", { url: new FormData(event.currentTarget).get("url") });
+      }}><h2>Analyze an application link</h2><p className="muted">Checks the URL structure without visiting the destination.</p><label>Application URL<input name="url" type="url" maxLength={2083} required placeholder="https://careers.example.com/role" /></label><Button className="primary" disabled={pending}>Check link</Button></form>}
+      {pending && <p role="status">Working…</p>}
+      {output && <div className="tool-output" role="status">{output}</div>}
+    </section></>;
+}
+
+type InsightData = { total: number; skills: { skill: string; count: number }[]; compensation: { kind: string; average: number; sample: number }[] };
+
+export function Insights({ token, demo }: { token: string; demo: boolean }) {
+  const [data, setData] = useState<InsightData>();
+  const [message, setMessage] = useState("");
+  const [selected, setSelected] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    api<InsightData>(token, "insights").then((value) => { if (active) setData(value); })
+      .catch((error: Error) => { if (active) setMessage(error.message); });
+    return () => { active = false; };
+  }, [token]);
+  return <div className="insights-grid">
+    <section className="panel stack"><h2>Skills in current listings</h2><p className="muted">{demo ? "Sample workspace data." : "Current indexed listings."} {data?.total ?? 0} postings included.</p>
+      {message && <p role="alert">{message}</p>}{!data && !message && <p>Loading insights…</p>}
+      {data?.skills.map(({ skill, count }) => <button className="chart-row" key={skill} onClick={() => setSelected(skill)} aria-pressed={selected === skill}><span>{skill}</span><progress max={data.skills[0].count} value={count} /><strong>{count}</strong></button>)}
+      {data && !data.skills.length && <p>No skills data available.</p>}{selected && <p role="status">{selected} appears in {data?.skills.find((item) => item.skill === selected)?.count} listings.</p>}
+    </section><section className="panel stack"><h2>Published pay</h2><p className="muted">Average advertised INR amounts by employment type.</p>{data?.compensation.length ? data.compensation.map(({ kind, average, sample }) => <div key={kind}><strong>{kind} · ₹{average.toLocaleString("en-IN")}</strong><p className="muted">{sample} listings with reported pay</p></div>) : <p>No sourced compensation available.</p>}</section>
+  </div>;
+}
+
+
+export function EmailAlerts({ token }: { token: string }) {
+  const [settings, setSettings] = useState<{ cadence: string; available: boolean }>();
+  const [draft, setDraft] = useState("off");
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api<{ cadence: string; available: boolean }>(token, "alerts").then((value) => {
+      if (active) { setSettings(value); setDraft(value.cadence); }
+    }).catch((error: Error) => { if (active) setMessage(error.message); });
+    return () => { active = false; };
+  }, [token]);
+  return <form className="stack" onSubmit={async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const value = await api<{ cadence: string; available: boolean }>(token, "alerts", {
+        method: "PUT", body: JSON.stringify({ cadence: draft }),
+      });
+      setSettings(value);
+      setMessage("Email preferences saved.");
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setSaving(false); }
+  }}>
+    <p className="muted">Get matches sent to your sign-in email based on your skills, location and pay preferences.</p>
+    {settings && <><label>Delivery frequency<select value={draft} onChange={(event) => setDraft(event.target.value)} disabled={saving}>
+      <option value="off">Off</option><option value="instant" disabled={!settings.available}>As matches are discovered</option>
+      <option value="daily" disabled={!settings.available}>Daily</option><option value="weekly" disabled={!settings.available}>Weekly</option>
+    </select></label>
+    {!settings.available && <p className="muted">Email delivery is unavailable in this workspace.</p>}
+    <Button className="primary" disabled={saving || draft === settings.cadence}>Save preferences</Button></>}
+    {!settings && !message && <p>Loading preferences…</p>}
+    {message && <p role="status">{message}</p>}
+  </form>;
+}
