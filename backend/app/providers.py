@@ -2,7 +2,7 @@ import hashlib
 import os
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from typing import Protocol
 from urllib.parse import urlsplit
@@ -45,6 +45,7 @@ def valid_url(url: str, hosts: set[str]) -> bool:
 
 class Adapter(Protocol):
     namespace: str
+    snapshot: bool
 
     def fetch(self, client: httpx.Client) -> list[dict]: ...
 
@@ -53,6 +54,7 @@ class Adapter(Protocol):
 class Board:
     provider: str
     slug: str
+    snapshot: bool = True
 
     @property
     def namespace(self) -> str:
@@ -127,4 +129,110 @@ def configured() -> list[Adapter]:
                 raise ValueError(f"Invalid {provider} board slug")
             if slug:
                 boards.append(Board(provider, slug))
-    return boards
+    return [*boards, *configured_search_feeds()]
+
+
+@dataclass
+class SearchFeed:
+    namespace: str
+    query: str
+    key: str
+    hosts: set[str]
+    app_id: str = ""
+    country: str = "in"
+    snapshot: bool = False
+
+    def fetch(self, client: httpx.Client) -> list[dict]:
+        try:
+            return self.fetch_results(client)
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            raise httpx.RequestError(f"Search feed {self.namespace} failed") from None
+
+    def fetch_results(self, client: httpx.Client) -> list[dict]:
+        if self.namespace == "adzuna":
+            response = client.get(
+                f"https://api.adzuna.com/v1/api/jobs/{self.country}/search/1",
+                params={"app_id": self.app_id, "app_key": self.key, "what": self.query, "results_per_page": 50},
+            )
+            result_key = "results"
+        elif self.namespace == "jsearch":
+            response = client.get(
+                "https://jsearch.p.rapidapi.com/search",
+                headers={"X-RapidAPI-Key": self.key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"},
+                params={"query": self.query, "country": self.country, "num_pages": 1},
+            )
+            result_key = "data"
+        else:
+            response = client.post(
+                f"https://jooble.org/api/{self.key}",
+                json={"keywords": self.query, "page": 1},
+            )
+            result_key = "jobs"
+        response.raise_for_status()
+        rows = response.json()[result_key]
+        if not isinstance(rows, list):
+            raise ValueError("Unexpected search feed response")
+        return [result for row in rows if isinstance(row, dict) and (result := self.normalize(row))]
+
+    def normalize(self, row: dict) -> dict | None:
+        title = row.get("job_title") or row.get("title")
+        job_id = row.get("job_id") or row.get("id")
+        url = row.get("job_apply_link") or row.get("apply_url") or row.get("link") or row.get("redirect_url")
+        if (
+            not isinstance(title, str) or not job_id or not isinstance(url, str)
+            or not valid_url(url, self.hosts) or not EARLY_CAREER.search(title) or SENIOR.search(title)
+            or (self.namespace == "jsearch" and row.get("job_apply_is_direct") is not True)
+        ):
+            return None
+        company = row.get("employer_name") or row.get("company")
+        if isinstance(company, dict):
+            company = company.get("display_name")
+        if not isinstance(company, str) or not company.strip():
+            return None
+        location = row.get("job_location") or row.get("location")
+        if isinstance(location, dict):
+            location = location.get("display_name")
+        description = normalize_text(str(row.get("job_description") or row.get("description") or row.get("snippet") or ""))
+        if EXPERIENCED.search(description):
+            return None
+        kind = "Internship" if re.search(r"\bintern(?:ship)?\b", title, re.I) else "Unspecified"
+        if kind == "Unspecified" and str(row.get("job_employment_type") or row.get("contract_time")).lower() in {"fulltime", "full_time", "full-time"}:
+            kind = "Full-time"
+        now = datetime.now(UTC)
+        posted = row.get("job_posted_at_datetime_utc") or row.get("created")
+        try:
+            posted = datetime.fromisoformat(str(posted).replace("Z", "+00:00"))
+            posted = posted.astimezone(UTC).isoformat() if posted.tzinfo else None
+        except ValueError:
+            posted = None
+        return {
+            "id": hashlib.sha256(f"{self.namespace}:{job_id}".encode()).hexdigest(),
+            "source": self.namespace, "title": title[:240], "company": company[:160],
+            "location": str(location or "Unspecified")[:200], "kind": kind,
+            "mode": "Remote" if row.get("job_is_remote") is True else "Unspecified",
+            "url": url, "description": description, "posted": posted,
+            "verified": now.isoformat(), "deadline": (now + timedelta(days=30)).isoformat(),
+            "skills": [skill for skill in SKILLS if re.search(r"(?<!\w)" + re.escape(skill) + r"(?!\w)", description, re.I)],
+            "salary": None, "currency": None, "period": None,
+            "eligibility": "Early-career title and experience screen. Confirm the employer’s requirements.",
+            "category": "Jobs", "active": True, "demo": False,
+        }
+
+
+def configured_search_feeds() -> list[SearchFeed]:
+    query = os.getenv("AGGREGATOR_QUERY", "").strip()
+    hosts = {host.strip().lower() for host in os.getenv("AGGREGATOR_OFFICIAL_HOSTS", "").split(",") if host.strip()}
+    if not query or not hosts:
+        return []
+    country = os.getenv("AGGREGATOR_COUNTRY", "in").lower()
+    if not re.fullmatch(r"[a-z]{2}", country):
+        raise ValueError("AGGREGATOR_COUNTRY must be a two-letter country code")
+    feeds = []
+    for name in ("adzuna", "jsearch", "jooble"):
+        key = os.getenv(f"{name.upper()}_API_KEY", "").strip()
+        app_id = os.getenv("ADZUNA_APP_ID", "").strip() if name == "adzuna" else ""
+        if key and (name != "adzuna" or app_id):
+            if name == "jooble" and not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+                raise ValueError("Invalid JOOBLE_API_KEY format")
+            feeds.append(SearchFeed(name, query, key, hosts, app_id, country))
+    return feeds

@@ -2,7 +2,7 @@ import os
 from collections.abc import Iterator
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Boolean, Integer, String, Text, create_engine
+from sqlalchemy import JSON, Boolean, Integer, String, Text, UniqueConstraint, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 DEMO = os.getenv("FRESHERFLOW_DEMO") == "1"
@@ -73,3 +73,18 @@ class AuditEvent(Base):
     subject: Mapped[str | None] = mapped_column(String(100), index=True)
     action: Mapped[str] = mapped_column(String(40))
     occurred: Mapped[str] = mapped_column(String(40))
+
+
+class MessageSubscription(Base):
+    __tablename__ = "message_subscriptions"
+    __table_args__ = (
+        UniqueConstraint("channel", "destination"),
+        UniqueConstraint("channel", "challenge"),
+    )
+
+    subject: Mapped[str] = mapped_column(String(100), primary_key=True)
+    channel: Mapped[str] = mapped_column(String(12), primary_key=True)
+    destination: Mapped[str | None] = mapped_column(String(40))
+    challenge: Mapped[str | None] = mapped_column(String(64))
+    expires: Mapped[str | None] = mapped_column(String(40))
+    since: Mapped[str] = mapped_column(String(40))

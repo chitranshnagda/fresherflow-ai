@@ -8,7 +8,7 @@ from sqlalchemy import case, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.alerts import send_due
+from app.alerts import send_due, send_message_alerts
 from app.db import DEMO, Job, engine
 from app.nlp import embed
 from app.providers import configured
@@ -44,11 +44,12 @@ def refresh_jobs():
                 failures.append(exc)
                 continue
             with Session(engine) as db, db.begin():
-                existing = select(Job).where(Job.source == adapter.namespace, Job.active.is_(True))
-                seen = {row["id"] for row in rows}
-                for job in db.scalars(existing):
-                    if job.id not in seen:
-                        job.active = False
+                if adapter.snapshot:
+                    existing = select(Job).where(Job.source == adapter.namespace, Job.active.is_(True))
+                    seen = {row["id"] for row in rows}
+                    for job in db.scalars(existing):
+                        if job.id not in seen:
+                            job.active = False
                 for row in rows:
                     statement = insert(Job).values(**row, first_seen=row["verified"])
                     db.execute(statement.on_conflict_do_update(
@@ -78,3 +79,4 @@ def refresh_jobs():
 def send_alerts():
     if not DEMO:
         send_due()
+        send_message_alerts()

@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import os
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -13,9 +13,11 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.ai import generate
 from app.auth import claims_for, identity, rate_limit, verified_email
-from app.db import DEMO, AlertPreference, AuditEvent, Base, Job, Workspace, engine, session
+from app.db import DEMO, AlertPreference, AuditEvent, Base, Job, MessageSubscription, Workspace, engine, session
 from app.fixtures import seed
+from app.mail import email_transport
 from app.matching import compatibility, meets_pay
+from app.messaging import router as messaging_router
 from app.nlp import ModelUnavailable, embed, extract_resume
 from app.schemas import AIRequest, AlertRequest, LinkRequest, ResumeText, Search, SemanticSearch, WorkspaceState
 
@@ -30,6 +32,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="FresherFlow API", version="1.0", lifespan=lifespan, dependencies=[Depends(rate_limit)])
+app.include_router(messaging_router)
 Db = Annotated[Session, Depends(session)]
 Subject = Annotated[str, Depends(identity)]
 
@@ -106,6 +109,7 @@ def delete_workspace(db: Db, subject: Subject):
         db.delete(alert)
     if row:
         db.delete(row)
+    db.execute(delete(MessageSubscription).where(MessageSubscription.subject == subject))
     db.execute(delete(AuditEvent).where(AuditEvent.subject == subject))
     audit(db, None, "workspace.deleted")
     db.commit()
@@ -125,6 +129,7 @@ def jobs(db: Db, subject: Subject, filters: Annotated[Search, Depends()], limit:
     if filters.mode:
         statement = statement.where(Job.mode == filters.mode)
     matches = []
+    seen_links = set()
     for job in db.scalars(statement.order_by(Job.posted.desc().nulls_last(), Job.id)):
         if job.company.casefold() in blacklist:
             continue
@@ -136,6 +141,13 @@ def jobs(db: Db, subject: Subject, filters: Annotated[Search, Depends()], limit:
         match = compatibility(job, value.profile)
         if filters.recommended and ((match["score"] or 0) < 50 or not meets_pay(job, value.profile)):
             continue
+        if job.url:
+            url = urlsplit(job.url)
+            # Keep query parameters, since some boards identify postings there.
+            link = (url.hostname, url.path.rstrip("/"), url.query)
+            if link in seen_links:
+                continue
+            seen_links.add(link)
         matches.append({**serialize(job), "match": match})
     return sorted(matches, key=lambda job: -(job["match"]["score"] or 0))[:min(100, max(1, limit))]
 
@@ -190,8 +202,26 @@ def insights(db: Db, _: Subject):
         period = {"Internship": "month", "Full-time": "year"}.get(job.kind)
         if period and job.salary and job.currency == "INR" and job.period == period:
             pay[job.kind].append(job.salary)
+    trends = []
+    if not DEMO:
+        today = datetime.now(UTC).date()
+        first_week = today - timedelta(days=today.weekday() + 49)
+        buckets = {first_week + timedelta(weeks=index): 0 for index in range(8)}
+        for timestamp in db.scalars(select(Job.first_seen).where(
+            Job.demo.is_(False), Job.first_seen >= first_week.isoformat(),
+        )):
+            try:
+                day = datetime.fromisoformat(timestamp).astimezone(UTC).date()
+            except (TypeError, ValueError):
+                continue
+            week = day - timedelta(days=day.weekday())
+            if week in buckets and day <= today:
+                buckets[week] += 1
+        if any(buckets.values()):
+            trends = [{"week": week.isoformat(), "count": count} for week, count in buckets.items()]
     return {
         "total": total,
+        "trends": trends,
         "skills": [{"skill": skill, "count": count} for skill, count in skills.most_common(8)],
         "compensation": [
             {"kind": kind, "average": round(sum(values) / len(values)), "sample": len(values)}
@@ -205,7 +235,7 @@ def get_alerts(db: Db, subject: Subject):
     row = db.get(AlertPreference, subject)
     return {
         "cadence": row.cadence if row else "off",
-        "available": not DEMO and bool(os.getenv("RESEND_API_KEY") and os.getenv("ALERT_FROM")),
+        "available": not DEMO and email_transport() is not None,
     }
 
 
@@ -219,7 +249,7 @@ def set_alerts(payload: AlertRequest, db: Db, claims: Annotated[dict, Depends(cl
             db.commit()
         return get_alerts(db, claims["sub"])
     if not get_alerts(db, claims["sub"])["available"]:
-        raise HTTPException(503, "Email alerts require a configured Resend sender")
+        raise HTTPException(503, "Email alerts require a configured mail sender")
     email = verified_email(claims)
     since = datetime.now(UTC).isoformat()
     if row:
