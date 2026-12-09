@@ -19,3 +19,19 @@ Set `RESEND_API_KEY` and a verified `ALERT_FROM`. Beat checks email settings eve
 ## Chrome extension
 
 Load `extension/` via Chrome's **Load unpacked** action. On a job page, analyze visible text or enter names and email to fill supported blank contact fields. The extension works with the current tab and does not request site-wide access or invoke submission.
+
+## Additional job feeds
+
+Adzuna, JSearch via RapidAPI, and Jooble are optional search feeds. Set the credentials in the worker, and set `AGGREGATOR_QUERY`, `AGGREGATOR_COUNTRY`, and `AGGREGATOR_OFFICIAL_HOSTS`. Only HTTPS links on explicitly approved employer or ATS hosts are indexed. JSearch must mark the application link direct. Adzuna or Jooble results containing only redirect or aggregator URLs are skipped. Lookup results are partial, so an omitted listing expires after 30 days without rediscovery instead of being deactivated on the next fetch. Use a provider plan that allows your intended storage, display, and redistribution.
+
+## SMTP and messaging
+
+SMTP is an alternative to Resend. Set `ALERT_FROM`, `SMTP_HOST`, optionally `SMTP_PORT`, and account credentials if required. Choose certificate-verified `starttls` (default) or `implicit` TLS.
+
+Register the Telegram bot webhook at `/api/v1/webhooks/telegram` on the Render API with the same secret token that the API stores as `TELEGRAM_WEBHOOK_SECRET`. Set the bot username and token on both API and worker. The user must click **Start** in their private chat with the bot. Users can send `/stop` or disconnect in the workspace.
+
+In Meta, use the Render API callback at `/api/v1/webhooks/whatsapp`, set the verification token, and subscribe to messages. Set the app secret so the API can verify payload signatures. Configure the sender phone ID, public sender number in international format without a plus sign, access token, and template. The approved template must have exactly two text body parameters in order: job and employer, then direct application URL. Users confirm by sending the single-use linking message and can later text `STOP`. Enable both channels only after testing with authorized recipients. Messaging is disabled in demo mode.
+
+## Private PDF storage
+
+Run `infrastructure/supabase-resumes.sql` in your Supabase project. It creates a private PDF-only bucket capped at 5 MB. Its policies scope each operation to the signed-in user's single résumé object. Downloads use 60-second signed links. Uploads are separate from the résumé text analyzer. Users can remove the object in Résumé Studio. Workspace deletion does not remove the separate Storage object or Supabase Auth identity.
