@@ -14,4 +14,5 @@ backend_pid=$!
 trap 'kill "$backend_pid" 2>/dev/null || true' EXIT
 cd "$root/frontend"
 npm run build
+kill -0 "$backend_pid"
 npm start -- --hostname "${FRESHERFLOW_PREVIEW_HOST:-127.0.0.1}"
