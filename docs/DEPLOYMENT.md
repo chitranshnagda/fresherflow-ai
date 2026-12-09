@@ -18,3 +18,7 @@ The repository includes a Render Blueprint and Vercel Next.js configuration. The
 3. Import the same repository into Vercel using `frontend` as the root. Set `BACKEND_URL` to the HTTPS Render API origin, plus `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Keep all other keys on Render.
 4. For Google AI Studio, set `AI_PROVIDER=gemini`, a model enabled for your project, and `AI_API_KEY` in Render. Configure Resend with a verified sender. See the integration guide for consent, webhook, and feed settings.
 5. Validate OTP, OAuth, the API health route, a configured job refresh, one authorized delivery per channel, and one AI response before treating the deployment as live.
+
+### FresherFlow project settings
+
+Set `SUPABASE_URL` on the Render API and `NEXT_PUBLIC_SUPABASE_URL` on the Vercel frontend to `https://rsjklwukmyidhssjjapd.supabase.co`. Use the project's publishable key in Vercel. Keep the PostgreSQL connection string and provider secrets in Render's environment settings. Set `BACKEND_URL` in Vercel after Render assigns the API hostname. Add the final Vercel origin to the Supabase Auth redirect allowlist.
