@@ -14,7 +14,7 @@ from app.matching import SKILLS
 EARLY_CAREER = re.compile(r"\b(intern(?:ship)?|junior|fresher|graduate|entry[- ]level|trainee)\b", re.I)
 SENIOR = re.compile(r"\b(senior|principal|staff|lead|manager|director)\b", re.I)
 EXPERIENCED = re.compile(r"\b[2-9]\d?\s*\+?\s+years? (?:of )?(?:professional |industry |relevant )?experience\b", re.I)
-SLUG = re.compile(r"^[a-zA-Z0-9_-]{1,100}$")
+SLUG = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
 
 
 class TextOnly(HTMLParser):
@@ -33,11 +33,14 @@ def normalize_text(html: str) -> str:
 
 
 def valid_url(url: str, hosts: set[str]) -> bool:
-    parts = urlsplit(url)
-    return (
-        parts.scheme == "https" and parts.hostname in hosts and not parts.username
-        and not parts.password and parts.port in {None, 443} and len(url) <= 2000
-    )
+    try:
+        parts = urlsplit(url)
+        return (
+            parts.scheme == "https" and parts.hostname in hosts and not parts.username
+            and not parts.password and parts.port in {None, 443} and len(url) <= 2000
+        )
+    except (TypeError, ValueError):
+        return False
 
 
 class Adapter(Protocol):
@@ -118,8 +121,8 @@ class Board:
 def configured() -> list[Adapter]:
     boards: list[Adapter] = []
     for provider in ("greenhouse", "lever"):
-        for slug in dict.fromkeys(os.getenv(f"{provider.upper()}_BOARDS", "").split(",")):
-            slug = slug.strip()
+        slugs = os.getenv(f"{provider.upper()}_BOARDS", "").split(",")
+        for slug in dict.fromkeys(value.strip() for value in slugs):
             if slug and not SLUG.fullmatch(slug):
                 raise ValueError(f"Invalid {provider} board slug")
             if slug:

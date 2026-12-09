@@ -256,7 +256,7 @@ export default function Dashboard() {
         {detail.deadline && <p>Application deadline {new Date(detail.deadline).toLocaleDateString("en-IN")}</p>}
         <p className="muted">Source {detail.source} · Verified {new Date(detail.verified).toLocaleDateString("en-IN")}</p>
         <div className="actions">
-          {detail.url && detail.active && <a className="button primary" href={detail.url} target="_blank" rel="noreferrer">Official application <ArrowUpRight size={16} /></a>}
+          {detail.url && detail.active && <Button asChild variant="primary"><a href={detail.url} target="_blank" rel="noreferrer">Official application <ArrowUpRight size={16} /></a></Button>}
           <Button disabled={!data || saving || data.applications.some((item) => item.job_id === detail.id)} onClick={() => data && save({ ...data, applications: [...data.applications, { job_id: detail.id, stage: "Preparing", notes: "" }] }, "Added to your application tracker")}>Track application</Button>
           <Button disabled={!data || saving} onClick={() => saveJob(detail)}>{data?.saved.includes(detail.id) ? "Unsave" : "Save job"}</Button>
         </div></div></Modal>}

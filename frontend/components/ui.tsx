@@ -1,10 +1,8 @@
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
-
-export function Button({ className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button className={`button ${className}`} {...props} />;
-}
+import type { ReactNode } from "react";
+import { Button } from "./ui/button";
+export { Button };
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);

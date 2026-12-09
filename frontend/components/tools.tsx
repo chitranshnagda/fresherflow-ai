@@ -83,7 +83,8 @@ Sections found: ${result.headings.join(", ") || "None"}`);
         <Button className="primary" disabled={busy} onClick={() => onSave({ ...workspace, profile: { ...workspace.profile, resume } })}>Save resume</Button>
         <Button disabled={!resume.trim() || pending} onClick={() => run("resume/analyze", { text: resume })}>Analyze text</Button>
         <Button disabled={!resume.trim()} onClick={() => download("resume.txt", resume)}><Download size={16} /> Export text</Button>
-        <Button disabled={!resume.trim() || pending} onClick={() => run("ai", { action: "resume", prompt: resume.slice(0, 4000) })}>Suggest improvements</Button></div></>}
+        <Button disabled={!resume.trim()} onClick={() => window.print()}>Print / Save PDF</Button>
+        <Button disabled={!resume.trim() || pending} onClick={() => run("ai", { action: "resume", prompt: resume.slice(0, 4000) })}>Suggest improvements</Button></div><article className="print-resume">{resume}</article></>}
       {(tool === "assistant" || tool === "interview") && <form className="stack" onSubmit={(event) => {
         event.preventDefault(); const form = new FormData(event.currentTarget);
         void run("ai", { action: form.get("action"), prompt: [form.get("category"), form.get("prompt")].filter(Boolean).join(": "), job_id: job?.id });

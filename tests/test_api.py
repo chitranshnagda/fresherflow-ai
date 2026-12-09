@@ -113,3 +113,35 @@ def test_admin_requires_server_managed_role_and_mfa(client):
         assert client.get("/api/v1/admin/status").json()["database"] == "ok"
     finally:
         app.dependency_overrides.pop(claims_for)
+
+
+def test_signed_auth_checks_audience_issuer_and_expiry(client, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from app import auth
+
+    private = ec.generate_private_key(ec.SECP256R1())
+    issuer = "https://auth.example.invalid/auth/v1"
+    monkeypatch.setenv("SUPABASE_URL", "https://auth.example.invalid")
+    monkeypatch.setattr(auth, "keys", lambda _: SimpleNamespace(
+        get_signing_key_from_jwt=lambda _: SimpleNamespace(key=private.public_key()),
+    ))
+    now = datetime.now(UTC)
+    claims = {
+        "sub": "12345678-90ab-4def-a987-123456789abc",
+        "role": "authenticated", "iss": issuer, "aud": "authenticated",
+        "exp": now + timedelta(minutes=1),
+    }
+
+    def get(**overrides):
+        token = jwt.encode({**claims, **overrides}, private, algorithm="ES256")
+        return client.get("/api/v1/workspace", headers={"Authorization": f"Bearer {token}"})
+
+    assert get().status_code == 200
+    assert get(aud="other").status_code == 401
+    assert get(iss="https://other.example.invalid").status_code == 401
+    assert get(exp=now - timedelta(seconds=1)).status_code == 401

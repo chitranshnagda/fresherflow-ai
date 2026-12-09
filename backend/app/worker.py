@@ -35,7 +35,7 @@ def refresh_jobs():
     with Session(engine) as db, db.begin():
         db.execute(update(Job).where(Job.active.is_(True), Job.deadline <= datetime.now(UTC).isoformat()).values(active=False))
     failures = []
-    with httpx.Client(timeout=12, follow_redirects=False, trust_env=False) as client:
+    with httpx.Client(timeout=12, follow_redirects=False) as client:
         for adapter in configured():
             try:
                 rows = adapter.fetch(client)

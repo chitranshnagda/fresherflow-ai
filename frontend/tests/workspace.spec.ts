@@ -56,3 +56,24 @@ test("mobile navigation and display controls", async ({ page }) => {
   await page.getByRole("button", { name: "Career toolkit", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Skills and learning plan" })).toBeVisible();
 });
+
+test("compare skills, review insights and open email settings", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Career toolkit", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Skills and learning plan" })).toBeVisible();
+  await page.getByRole("button", { name: "Resume studio" }).click();
+  await page.getByRole("textbox", { name: "Resume text" }).fill("Skills:\nPython, Git");
+  await page.getByRole("button", { name: "Analyze text" }).click();
+  await expect(page.getByText("Skills found: Python, Git")).toBeVisible();
+  await page.getByRole("button", { name: "Link risk" }).click();
+  await page.getByRole("textbox", { name: "Application URL" }).fill("http://bit.ly/example");
+  await page.getByRole("button", { name: "Check link" }).click();
+  await expect(page.getByText(/A URL shortener obscures/)).toBeVisible();
+  await page.getByRole("button", { name: "Market insights", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Skills in current listings" })).toBeVisible();
+  await page.getByRole("button", { name: "Python 3" }).click();
+  await expect(page.getByText("Python appears in 3 listings.")).toBeVisible();
+  await expect(page.getByText("No sourced compensation available.")).toBeVisible();
+  await page.getByRole("button", { name: "Email alerts" }).click();
+  await expect(page.getByText("Email delivery is unavailable in this workspace.")).toBeVisible();
+});
