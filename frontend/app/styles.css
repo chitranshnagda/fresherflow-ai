@@ -141,7 +141,8 @@ progress{accent-color:#38845e;width:100%}
 .print-resume{display:none}
 @media print{
   @page{margin:18mm}
-  body:has(.print-resume) *{visibility:hidden}
-  .shell:has(.print-resume){display:block;background:white;color:black}
-  body:has(.print-resume) .print-resume{display:block;visibility:visible;position:absolute;top:0;left:0;width:100%;color:black;white-space:pre-wrap;overflow-wrap:anywhere;font:11pt/1.5 Georgia,serif}
+  .shell:has(.print-resume),.shell:has(.print-resume) :is(.content,.panel){display:block;min-height:0;margin:0;padding:0;border:0;background:white;color:black}
+  .shell:has(.print-resume) :is(.sidebar,.topbar,footer,.inner-heading,.tool-nav,.toast),
+  .shell:has(.print-resume) .panel>:not(.print-resume){display:none!important}
+  .shell .print-resume{display:block;color:black;white-space:pre-wrap;overflow-wrap:anywhere;font:11pt/1.5 Georgia,serif}
 }
