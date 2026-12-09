@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { api, download, tags, toggle } from "../lib/workspace";
 import type { Job, Profile, Workspace } from "../lib/workspace";
 import { Button } from "./ui";
+import { InterviewPractice } from "./interview-practice";
+import { ResumeStorage } from "./resume-storage";
 
 export function ProfileForm({ profile, busy, onSave, onBlacklist, onExport, onDelete, onSignOut }: {
   profile: Profile; busy: boolean; onSave: (profile: Profile) => void; onBlacklist: () => void;
@@ -84,7 +86,8 @@ Sections found: ${result.headings.join(", ") || "None"}`);
         <Button disabled={!resume.trim() || pending} onClick={() => run("resume/analyze", { text: resume })}>Analyze text</Button>
         <Button disabled={!resume.trim()} onClick={() => download("resume.txt", resume)}><Download size={16} /> Export text</Button>
         <Button disabled={!resume.trim()} onClick={() => window.print()}>Print / Save PDF</Button>
-        <Button disabled={!resume.trim() || pending} onClick={() => run("ai", { action: "resume", prompt: resume.slice(0, 4000) })}>Suggest improvements</Button></div><article className="print-resume">{resume}</article></>}
+        <Button disabled={!resume.trim() || pending} onClick={() => run("ai", { action: "resume", prompt: resume.slice(0, 4000) })}>Suggest improvements</Button></div><article className="print-resume">{resume}</article><ResumeStorage /></>}
+      {tool === "interview" && <InterviewPractice />}
       {(tool === "assistant" || tool === "interview") && <form className="stack" onSubmit={(event) => {
         event.preventDefault(); const form = new FormData(event.currentTarget);
         void run("ai", { action: form.get("action"), prompt: [form.get("category"), form.get("prompt")].filter(Boolean).join(": "), job_id: job?.id });
@@ -103,7 +106,7 @@ Sections found: ${result.headings.join(", ") || "None"}`);
     </section></>;
 }
 
-type InsightData = { total: number; skills: { skill: string; count: number }[]; compensation: { kind: string; average: number; sample: number }[] };
+type InsightData = { total: number; trends: { week: string; count: number }[]; skills: { skill: string; count: number }[]; compensation: { kind: string; average: number; sample: number }[] };
 
 export function Insights({ token, demo }: { token: string; demo: boolean }) {
   const [data, setData] = useState<InsightData>();
@@ -121,6 +124,12 @@ export function Insights({ token, demo }: { token: string; demo: boolean }) {
       {data?.skills.map(({ skill, count }) => <button className="chart-row" key={skill} onClick={() => setSelected(skill)} aria-pressed={selected === skill}><span>{skill}</span><progress max={data.skills[0].count} value={count} /><strong>{count}</strong></button>)}
       {data && !data.skills.length && <p>No skills data available.</p>}{selected && <p role="status">{selected} appears in {data?.skills.find((item) => item.skill === selected)?.count} listings.</p>}
     </section><section className="panel stack"><h2>Published pay</h2><p className="muted">Average advertised INR amounts by employment type.</p>{data?.compensation.length ? data.compensation.map(({ kind, average, sample }) => <div key={kind}><strong>{kind} · ₹{average.toLocaleString("en-IN")}</strong><p className="muted">{sample} listings with reported pay</p></div>) : <p>No sourced compensation available.</p>}</section>
+    <section className="panel stack"><h2>Newly indexed jobs by week</h2>
+      <p className="muted">Counts reflect when FresherFlow first found a listing. The current week is still in progress.</p>
+      {data?.trends.length ? data.trends.map(({ week, count }) => <div className="chart-row" key={week}>
+        <span>{week}</span><progress aria-label={`New jobs for week of ${week}`} max={Math.max(1, ...data.trends.map((entry) => entry.count))} value={count} /><strong>{count}</strong>
+      </div>) : <p>{demo ? "Historical data is unavailable in the sample workspace." : "No historical discovery data yet."}</p>}
+    </section>
   </div>;
 }
 
@@ -159,4 +168,62 @@ export function EmailAlerts({ token }: { token: string }) {
     {!settings && !message && <p>Loading preferences…</p>}
     {message && <p role="status">{message}</p>}
   </form>;
+}
+
+type MessagingChannel = { channel: "telegram" | "whatsapp"; available: boolean; connected: boolean };
+
+export function MessageAlerts({ token }: { token: string }) {
+  const [channels, setChannels] = useState<MessagingChannel[]>([]);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState("");
+  const [link, setLink] = useState<{ url: string; channel: string }>();
+  useEffect(() => {
+    let current = true;
+    api<MessagingChannel[]>(token, "message-alerts")
+      .then((value) => { if (current) setChannels(value); })
+      .catch((error: Error) => { if (current) setMessage(error.message); });
+    return () => { current = false; };
+  }, [token]);
+
+  async function act(channel: MessagingChannel) {
+    setPending(true);
+    setMessage("");
+    setLink(undefined);
+    try {
+      if (channel.connected) {
+        await api(token, `message-alerts/${channel.channel}`, { method: "DELETE" });
+        setChannels(await api<MessagingChannel[]>(token, "message-alerts"));
+      } else {
+        const result = await api<{ url: string }>(token, `message-alerts/${channel.channel}/link`, { method: "POST" });
+        setLink({ url: result.url, channel: channel.channel });
+      }
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setPending(false); }
+  }
+
+  return <section className="stack">
+    <h3>Messaging alerts</h3>
+    <p className="muted">Link a messaging account to receive a daily digest when new jobs match your profile.</p>
+    {channels.map((item) => <div className="actions" key={item.channel}>
+      <strong>{item.channel === "telegram" ? "Telegram" : "WhatsApp"}</strong>
+      {item.available || item.connected ? <Button type="button" disabled={pending} onClick={() => act(item)}>
+        {item.connected ? "Disconnect" : "Link account"}
+      </Button> : <span className="muted">Unavailable in this workspace</span>}
+    </div>)}
+    {link && <div className="stack">
+      <a href={link.url} target="_blank" rel="noreferrer" className="text-button">Open {link.channel === "telegram" ? "Telegram" : "WhatsApp"}</a>
+      <p className="muted">{link.channel === "telegram" ? "Start the bot to confirm." : "Send the prefilled message to confirm."} This link expires in 10 minutes.</p>
+      <Button type="button" onClick={async () => {
+        try {
+          const next = await api<MessagingChannel[]>(token, "message-alerts");
+          setChannels(next);
+          if (next.some((item) => item.channel === link.channel && item.connected)) {
+            setLink(undefined);
+            setMessage("Messaging alerts connected.");
+          } else setMessage("The connection has not been confirmed yet.");
+        } catch (error) { setMessage((error as Error).message); }
+      }}>Check connection</Button>
+    </div>}
+    {message && <p role="status">{message}</p>}
+  </section>;
 }

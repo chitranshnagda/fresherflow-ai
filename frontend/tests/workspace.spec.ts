@@ -77,3 +77,14 @@ test("compare skills, review insights and open email settings", async ({ page })
   await page.getByRole("button", { name: "Email alerts" }).click();
   await expect(page.getByText("Email delivery is unavailable in this workspace.")).toBeVisible();
 });
+
+test("guided interview questions rotate without a model provider", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Career toolkit", exact: true }).click();
+  await page.getByRole("button", { name: "Interview practice", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Guided mock interview" })).toBeVisible();
+  await expect(page.getByText(/learned a new skill/)).toBeVisible();
+  await page.getByRole("button", { name: "Next question" }).click();
+  await expect(page.getByText(/disagreement on a team/)).toBeVisible();
+  await expect(page.getByLabel("Local camera preview")).toBeHidden();
+});

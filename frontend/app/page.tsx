@@ -8,7 +8,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { auth, SignIn } from "../components/signin";
 import { Button, Modal } from "../components/ui";
-import { Career, EmailAlerts, Insights, ProfileForm } from "../components/tools";
+import { Career, EmailAlerts, Insights, MessageAlerts, ProfileForm } from "../components/tools";
 import { api, download, emptySearch, initials, toggle } from "../lib/workspace";
 import type { Job, Search, Workspace } from "../lib/workspace";
 
@@ -202,6 +202,12 @@ export default function Dashboard() {
             <Button className="primary search-submit">{hindi ? "खोजें" : "Search jobs"} <ArrowRight size={17} /></Button>
             <Button type="button" className="filter-button" onClick={() => setFilterOpen(true)}><SlidersHorizontal size={17} /><span>Filters</span></Button>
           </form>
+          {data?.profile.placement && <div className="actions">
+            <Button type="button" aria-pressed={filters.category === "Placement drives"} onClick={() => {
+              const next = { ...emptySearch, category: filters.category === "Placement drives" ? "" : "Placement drives" };
+              setDraft(next); setActiveTab("All opportunities"); apply(next);
+            }}><GraduationCap size={16} />{hindi ? "प्लेसमेंट अभियान" : "Placement drives"}</Button>
+          </div>}
           <section className="job-section" aria-labelledby="job-heading">
             <div className="section-heading"><div><h2 id="job-heading">{hindi ? "अवसर खोजें" : "Explore opportunities"}</h2>
               <p>{session.demo ? "Practice searching and saving jobs with sample listings." : "Browse sourced roles and compare them with your preferences."}</p></div>
@@ -270,7 +276,7 @@ export default function Dashboard() {
           const next = { ...emptySearch, query: draft.query.trim() };
           setDraft(next); setActiveTab("All opportunities"); apply(next, true); setFilterOpen(false);
         }}>Find similar roles</Button>}</div></form></Modal>}
-    {noticeOpen && <Modal title="Email alerts" onClose={() => setNoticeOpen(false)}><EmailAlerts token={token!} /></Modal>}
+    {noticeOpen && <Modal title="Email alerts" onClose={() => setNoticeOpen(false)}><EmailAlerts token={token!} /><hr /><MessageAlerts token={token!} /></Modal>}
     {helpOpen && <Modal title="Help & support" onClose={() => setHelpOpen(false)}><div className="stack"><p>Discover roles by title, skill, company or location. Save promising jobs and track applications as you prepare.</p><p>Complete your profile to see a match score based on listed skills, preferred locations and employment type.</p>{session.demo && <p>Sample listings are for practice. Keep personal information out of this demo workspace.</p>}</div></Modal>}
     {notesId && data && <Modal title="Application notes" onClose={() => setNotesId(undefined)}><form className="stack" onSubmit={async (event) => {
       event.preventDefault();
