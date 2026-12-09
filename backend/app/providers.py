@@ -1,0 +1,238 @@
+import hashlib
+import os
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from html.parser import HTMLParser
+from typing import Protocol
+from urllib.parse import urlsplit
+
+import httpx
+
+from app.matching import SKILLS
+
+EARLY_CAREER = re.compile(r"\b(intern(?:ship)?|junior|fresher|graduate|entry[- ]level|trainee)\b", re.I)
+SENIOR = re.compile(r"\b(senior|principal|staff|lead|manager|director)\b", re.I)
+EXPERIENCED = re.compile(r"\b[2-9]\d?\s*\+?\s+years? (?:of )?(?:professional |industry |relevant )?experience\b", re.I)
+SLUG = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
+
+
+class TextOnly(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.lines: list[str] = []
+
+    def handle_data(self, data: str):
+        self.lines.append(data.strip())
+
+
+def normalize_text(html: str) -> str:
+    parser = TextOnly()
+    parser.feed(html)
+    return " ".join(filter(None, parser.lines))[:16000]
+
+
+def valid_url(url: str, hosts: set[str]) -> bool:
+    try:
+        parts = urlsplit(url)
+        return (
+            parts.scheme == "https" and parts.hostname in hosts and not parts.username
+            and not parts.password and parts.port in {None, 443} and len(url) <= 2000
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+class Adapter(Protocol):
+    namespace: str
+    snapshot: bool
+
+    def fetch(self, client: httpx.Client) -> list[dict]: ...
+
+
+@dataclass
+class Board:
+    provider: str
+    slug: str
+    snapshot: bool = True
+
+    @property
+    def namespace(self) -> str:
+        return f"{self.provider}:{self.slug}"
+
+    def fetch(self, client: httpx.Client) -> list[dict]:
+        if self.provider == "greenhouse":
+            response = client.get(f"https://boards-api.greenhouse.io/v1/boards/{self.slug}/jobs", params={"content": "true"})
+        else:
+            response = client.get(f"https://api.lever.co/v0/postings/{self.slug}", params={"mode": "json"})
+        response.raise_for_status()
+        payload = response.json()
+        rows = payload["jobs"] if self.provider == "greenhouse" else payload
+        if not isinstance(rows, list):
+            raise ValueError("Unexpected provider response")
+        return [result for row in rows if (result := self.normalize(row))]
+
+    def normalize(self, row: dict) -> dict | None:
+        greenhouse = self.provider == "greenhouse"
+        title = row.get("title" if greenhouse else "text", "").strip()
+        url = row.get("absolute_url" if greenhouse else "applyUrl") or ""
+        hosts = (
+            {"boards.greenhouse.io", "job-boards.greenhouse.io"}
+            if greenhouse else {"jobs.lever.co", "jobs.eu.lever.co"}
+        )
+        if not title or not row.get("id") or not valid_url(url, hosts):
+            return None
+        if urlsplit(url).path.split("/")[1:2] != [self.slug]:
+            return None
+        if not EARLY_CAREER.search(title) or SENIOR.search(title):
+            return None
+        description = normalize_text((row.get("content" if greenhouse else "descriptionPlain") or ""))
+        if EXPERIENCED.search(description):
+            return None
+        categories = row.get("categories") or {}
+        location = (row.get("location") or {}).get("name", "") if greenhouse else categories.get("location", "")
+        kind = "Internship" if re.search(r"\bintern(?:ship)?\b", title, re.I) else ""
+        commitment = (categories.get("commitment") or "").casefold()
+        metadata = {entry.get("name", "").casefold(): entry.get("value") for entry in (row.get("metadata") or []) if isinstance(entry, dict)}
+        if not kind and (commitment in {"full-time", "full time"} or str(metadata.get("employment type")).casefold() in {"full time", "full-time"}):
+            kind = "Full-time"
+        mode = (row.get("workplaceType") or str(metadata.get("workplace type") or "")).casefold()
+        mode = {"remote": "Remote", "hybrid": "Hybrid", "on-site": "On-site", "onsite": "On-site"}.get(mode, "Unspecified")
+        posted = row.get("first_published") if greenhouse else None
+        if not greenhouse and isinstance(row.get("createdAt"), (int, float)):
+            posted = datetime.fromtimestamp(row["createdAt"] / 1000, UTC).isoformat()
+        fingerprint = f"{self.namespace}:{row['id']}"
+        skills = [skill for skill in SKILLS if re.search(r"(?<!\w)" + re.escape(skill) + r"(?!\w)", description, re.I)]
+        pay = row.get("salaryRange") or {}
+        salary = pay.get("min")
+        period = {"per-year": "year", "per-month": "month", "year": "year", "month": "month"}.get(pay.get("interval"))
+        if not isinstance(salary, int) or salary < 1 or salary >= 2**31 or not period:
+            salary = None
+        return {
+            "id": hashlib.sha256(fingerprint.encode()).hexdigest(), "source": self.namespace,
+            "title": title[:240], "company": (row.get("company_name") or self.slug)[:160],
+            "location": (location or "Unspecified")[:200], "mode": mode, "kind": kind or "Unspecified",
+            "url": url, "description": description, "posted": posted, "skills": skills,
+            "verified": datetime.now(UTC).isoformat(), "salary": salary,
+            "currency": str(pay.get("currency", ""))[:8] or None, "period": period,
+            "eligibility": "Early-career title and experience screen. Confirm the employer’s requirements.",
+            "category": "Jobs", "active": True, "demo": False,
+        }
+
+
+def configured() -> list[Adapter]:
+    boards: list[Adapter] = []
+    for provider in ("greenhouse", "lever"):
+        slugs = os.getenv(f"{provider.upper()}_BOARDS", "").split(",")
+        for slug in dict.fromkeys(value.strip() for value in slugs):
+            if slug and not SLUG.fullmatch(slug):
+                raise ValueError(f"Invalid {provider} board slug")
+            if slug:
+                boards.append(Board(provider, slug))
+    return [*boards, *configured_search_feeds()]
+
+
+@dataclass
+class SearchFeed:
+    namespace: str
+    query: str
+    key: str
+    hosts: set[str]
+    app_id: str = ""
+    country: str = "in"
+    snapshot: bool = False
+
+    def fetch(self, client: httpx.Client) -> list[dict]:
+        try:
+            return self.fetch_results(client)
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            raise httpx.RequestError(f"Search feed {self.namespace} failed") from None
+
+    def fetch_results(self, client: httpx.Client) -> list[dict]:
+        if self.namespace == "adzuna":
+            response = client.get(
+                f"https://api.adzuna.com/v1/api/jobs/{self.country}/search/1",
+                params={"app_id": self.app_id, "app_key": self.key, "what": self.query, "results_per_page": 50},
+            )
+            result_key = "results"
+        elif self.namespace == "jsearch":
+            response = client.get(
+                "https://jsearch.p.rapidapi.com/search",
+                headers={"X-RapidAPI-Key": self.key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"},
+                params={"query": self.query, "country": self.country, "num_pages": 1},
+            )
+            result_key = "data"
+        else:
+            response = client.post(
+                f"https://jooble.org/api/{self.key}",
+                json={"keywords": self.query, "page": 1},
+            )
+            result_key = "jobs"
+        response.raise_for_status()
+        rows = response.json()[result_key]
+        if not isinstance(rows, list):
+            raise ValueError("Unexpected search feed response")
+        return [result for row in rows if isinstance(row, dict) and (result := self.normalize(row))]
+
+    def normalize(self, row: dict) -> dict | None:
+        title = row.get("job_title") or row.get("title")
+        job_id = row.get("job_id") or row.get("id")
+        url = row.get("job_apply_link") or row.get("apply_url") or row.get("link") or row.get("redirect_url")
+        if (
+            not isinstance(title, str) or not job_id or not isinstance(url, str)
+            or not valid_url(url, self.hosts) or not EARLY_CAREER.search(title) or SENIOR.search(title)
+            or (self.namespace == "jsearch" and row.get("job_apply_is_direct") is not True)
+        ):
+            return None
+        company = row.get("employer_name") or row.get("company")
+        if isinstance(company, dict):
+            company = company.get("display_name")
+        if not isinstance(company, str) or not company.strip():
+            return None
+        location = row.get("job_location") or row.get("location")
+        if isinstance(location, dict):
+            location = location.get("display_name")
+        description = normalize_text(str(row.get("job_description") or row.get("description") or row.get("snippet") or ""))
+        if EXPERIENCED.search(description):
+            return None
+        kind = "Internship" if re.search(r"\bintern(?:ship)?\b", title, re.I) else "Unspecified"
+        if kind == "Unspecified" and str(row.get("job_employment_type") or row.get("contract_time")).lower() in {"fulltime", "full_time", "full-time"}:
+            kind = "Full-time"
+        now = datetime.now(UTC)
+        posted = row.get("job_posted_at_datetime_utc") or row.get("created")
+        try:
+            posted = datetime.fromisoformat(str(posted).replace("Z", "+00:00"))
+            posted = posted.astimezone(UTC).isoformat() if posted.tzinfo else None
+        except ValueError:
+            posted = None
+        return {
+            "id": hashlib.sha256(f"{self.namespace}:{job_id}".encode()).hexdigest(),
+            "source": self.namespace, "title": title[:240], "company": company[:160],
+            "location": str(location or "Unspecified")[:200], "kind": kind,
+            "mode": "Remote" if row.get("job_is_remote") is True else "Unspecified",
+            "url": url, "description": description, "posted": posted,
+            "verified": now.isoformat(), "deadline": (now + timedelta(days=30)).isoformat(),
+            "skills": [skill for skill in SKILLS if re.search(r"(?<!\w)" + re.escape(skill) + r"(?!\w)", description, re.I)],
+            "salary": None, "currency": None, "period": None,
+            "eligibility": "Early-career title and experience screen. Confirm the employer’s requirements.",
+            "category": "Jobs", "active": True, "demo": False,
+        }
+
+
+def configured_search_feeds() -> list[SearchFeed]:
+    query = os.getenv("AGGREGATOR_QUERY", "").strip()
+    hosts = {host.strip().lower() for host in os.getenv("AGGREGATOR_OFFICIAL_HOSTS", "").split(",") if host.strip()}
+    if not query or not hosts:
+        return []
+    country = os.getenv("AGGREGATOR_COUNTRY", "in").lower()
+    if not re.fullmatch(r"[a-z]{2}", country):
+        raise ValueError("AGGREGATOR_COUNTRY must be a two-letter country code")
+    feeds = []
+    for name in ("adzuna", "jsearch", "jooble"):
+        key = os.getenv(f"{name.upper()}_API_KEY", "").strip()
+        app_id = os.getenv("ADZUNA_APP_ID", "").strip() if name == "adzuna" else ""
+        if key and (name != "adzuna" or app_id):
+            if name == "jooble" and not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+                raise ValueError("Invalid JOOBLE_API_KEY format")
+            feeds.append(SearchFeed(name, query, key, hosts, app_id, country))
+    return feeds

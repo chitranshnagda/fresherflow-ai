@@ -1,0 +1,62 @@
+services:
+  - type: web
+    name: fresherflow-api
+    runtime: docker
+    plan: starter
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    preDeployCommand: alembic upgrade head
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PORT
+        value: "8100"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: AI_PROVIDER
+        value: gemini
+      - key: AI_MODEL
+        sync: false
+      - key: AI_API_KEY
+        sync: false
+      - key: ALERT_FROM
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+  - type: worker
+    name: fresherflow-worker
+    runtime: docker
+    plan: starter
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerCommand: celery -A app.worker:celery worker --loglevel=INFO
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: fresherflow-redis
+          property: connectionString
+      - key: ALERT_FROM
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+  - type: worker
+    name: fresherflow-scheduler
+    runtime: docker
+    plan: starter
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerCommand: celery -A app.worker:celery beat --loglevel=INFO --schedule=/tmp/fresherflow-beat
+    envVars:
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: fresherflow-redis
+          property: connectionString
+  - type: keyvalue
+    name: fresherflow-redis
+    plan: starter
+    ipAllowList: []

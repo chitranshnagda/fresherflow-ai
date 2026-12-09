@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>FresherFlow Job Companion</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+  <h1>FresherFlow</h1>
+  <button id="analyze">Analyze this page</button>
+  <form id="fill">
+    <h2>Fill basic contact fields</h2>
+    <p>Supported on official Greenhouse and Lever forms. Review the page before submitting it yourself.</p>
+    <label>First name <input name="first" autocomplete="off" maxlength="90"></label>
+    <label>Last name <input name="last" autocomplete="off" maxlength="90"></label>
+    <label>Email <input name="email" type="email" autocomplete="off" maxlength="254"></label>
+    <button>Fill empty fields</button>
+  </form>
+  <p id="status" role="status"></p>
+  <script src="popup.js"></script>
+</body>
+</html>

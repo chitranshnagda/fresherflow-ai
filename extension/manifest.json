@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "FresherFlow Job Companion",
+  "version": "0.1.0",
+  "description": "Review early-career signals and fill selected contact fields on supported career pages.",
+  "permissions": ["activeTab", "scripting"],
+  "action": { "default_popup": "popup.html" }
+}
