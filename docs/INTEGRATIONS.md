@@ -35,3 +35,28 @@ In Meta, use the Render API callback at `/api/v1/webhooks/whatsapp`, set the ver
 ## Private PDF storage
 
 Run `infrastructure/supabase-resumes.sql` in your Supabase project. It creates a private PDF-only bucket capped at 5 MB. Its policies scope each operation to the signed-in user's single résumé object. Downloads use 60-second signed links. Uploads are separate from the résumé text analyzer. Users can remove the object in Résumé Studio. Workspace deletion does not remove the separate Storage object or Supabase Auth identity.
+
+### Register the FresherFlow Telegram webhook on Windows
+
+After saving the Telegram variables in FastAPI Cloud and waiting for the deployment to reach Ready, open PowerShell. Paste the block below. Enter the BotFather token and the same webhook secret saved in FastAPI Cloud when prompted.
+
+```powershell
+$token = [pscredential]::new('bot', (Read-Host 'BotFather token' -AsSecureString)).GetNetworkCredential().Password
+$secret = [pscredential]::new('webhook', (Read-Host 'Telegram webhook secret' -AsSecureString)).GetNetworkCredential().Password
+try {
+    $body = @{
+        url = 'https://fresherflow-ai.fastapicloud.dev/api/v1/webhooks/telegram'
+        secret_token = $secret
+        allowed_updates = @('message')
+    } | ConvertTo-Json -Compress
+    $result = Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$token/setWebhook" -ContentType 'application/json' -Body $body -ErrorAction Stop
+    if ($result.ok) { Write-Output 'Telegram webhook registered.' }
+    else { Write-Output 'Telegram did not register the webhook.' }
+} catch {
+    Write-Output 'Webhook registration failed. Check the token and webhook secret in the hosting dashboard.'
+} finally {
+    Remove-Variable token, secret, body -ErrorAction SilentlyContinue
+}
+```
+
+Open the FresherFlow alerts dialog, select **Telegram → Link account**, and open Telegram. If Telegram sends only `/start`, copy and send the complete linking command shown under Telegram in FresherFlow. A successful link produces a bot confirmation. Return to FresherFlow and click **Check connection**.

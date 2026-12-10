@@ -205,29 +205,62 @@ export function MessageAlerts({ token }: { token: string }) {
     finally { setPending(false); }
   }
 
-  return <section className="stack">
+  async function checkConnection() {
+    if (!link) return;
+    setPending(true);
+    setMessage("");
+    try {
+      const next = await api<MessagingChannel[]>(token, "message-alerts");
+      setChannels(next);
+      if (next.some((item) => item.channel === link.channel && item.connected)) {
+        setLink(undefined);
+        setMessage("Messaging alerts connected.");
+      } else {
+        setMessage("Still waiting for confirmation. Send the full command to the bot, then check again.");
+      }
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setPending(false); }
+  }
+
+  const telegramCode = link?.channel === "telegram" ? new URL(link.url).searchParams.get("start") : null;
+  const telegramCommand = telegramCode ? `/start ${telegramCode}` : "";
+  return <section className="stack messaging-alerts">
     <h3>Messaging alerts</h3>
     <p className="muted">Link a messaging account to receive a daily digest when new jobs match your profile.</p>
-    {channels.map((item) => <div className="actions" key={item.channel}>
-      <strong>{item.channel === "telegram" ? "Telegram" : "WhatsApp"}</strong>
-      {item.available || item.connected ? <Button type="button" disabled={pending} onClick={() => act(item)}>
-        {item.connected ? "Disconnect" : "Link account"}
-      </Button> : <span className="muted">Unavailable in this workspace</span>}
-    </div>)}
-    {link && <div className="stack">
-      <a href={link.url} target="_blank" rel="noreferrer" className="text-button">Open {link.channel === "telegram" ? "Telegram" : "WhatsApp"}</a>
-      <p className="muted">{link.channel === "telegram" ? "Start the bot to confirm." : "Send the prefilled message to confirm."} This link expires in 10 minutes.</p>
-      <Button type="button" onClick={async () => {
-        try {
-          const next = await api<MessagingChannel[]>(token, "message-alerts");
-          setChannels(next);
-          if (next.some((item) => item.channel === link.channel && item.connected)) {
-            setLink(undefined);
-            setMessage("Messaging alerts connected.");
-          } else setMessage("The connection has not been confirmed yet.");
-        } catch (error) { setMessage((error as Error).message); }
-      }}>Check connection</Button>
-    </div>}
-    {message && <p role="status">{message}</p>}
+    {channels.map((item) => {
+      const name = item.channel === "telegram" ? "Telegram" : "WhatsApp";
+      const linking = link?.channel === item.channel ? link : null;
+      return <div className="message-channel" key={item.channel}>
+        <div className="message-channel-heading">
+          <div><strong>{name}</strong><p className="muted">{item.connected ? "Connected" : item.available ? "Ready to link" : "Unavailable in this workspace"}</p></div>
+          {(item.available || item.connected) && <Button type="button" disabled={pending} onClick={() => act(item)}>
+            {item.connected ? "Disconnect" : linking ? "New link" : "Link account"}
+          </Button>}
+        </div>
+        {linking && <div className="stack message-linking">
+          <p>{item.channel === "telegram"
+            ? "Open Telegram and press Start. If Telegram sends only /start, copy and send the full command below."
+            : "Open WhatsApp and send the prefilled message to confirm."}</p>
+          <div className="actions">
+            <a href={linking.url} target="_blank" rel="noreferrer" className="button">Open {name}</a>
+            <Button type="button" disabled={pending} onClick={checkConnection}>Check connection</Button>
+          </div>
+          {item.channel === "telegram" && telegramCommand && <label>Telegram linking command
+            <input className="message-command" value={telegramCommand} readOnly onFocus={(event) => event.currentTarget.select()} />
+          </label>}
+          {item.channel === "telegram" && telegramCommand && <Button type="button" onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(telegramCommand);
+              setMessage("Command copied. Paste it into your Telegram bot chat and send it.");
+            } catch {
+              setMessage("Select the full command and copy it manually.");
+            }
+          }}>Copy command</Button>}
+          <p className="muted">This link expires in 10 minutes.</p>
+          {message && <p role="status">{message}</p>}
+        </div>}
+      </div>;
+    })}
+    {!link && message && <p role="status">{message}</p>}
   </section>;
 }

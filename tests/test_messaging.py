@@ -21,7 +21,14 @@ def test_telegram_requires_valid_webhook_and_consumes_link_once(monkeypatch):
         payload = {"message": {"chat": {"type": "private", "id": 123}, "from": {"id": 123}, "text": f"/start {value}"}}
         assert client.post(hook, json=payload).status_code == 403
         headers = {"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret"}
-        assert client.post(hook, headers=headers, json=payload).status_code == 200
+        start = {**payload, "message": {**payload["message"], "text": "/start"}}
+        help_reply = client.post(hook, headers=headers, json=start).json()
+        assert help_reply["method"] == "sendMessage"
+        assert "full linking command" in help_reply["text"]
+        linked = client.post(hook, headers=headers, json=payload)
+        assert linked.status_code == 200
+        assert linked.json()["chat_id"] == 123
+        assert "Telegram is linked" in linked.json()["text"]
         assert client.get("/api/v1/message-alerts", headers=auth).json()[0]["connected"]
         assert client.delete("/api/v1/message-alerts/telegram", headers=auth).status_code == 204
         assert client.post(hook, headers=headers, json=payload).status_code == 200

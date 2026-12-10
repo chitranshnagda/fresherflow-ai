@@ -81,9 +81,9 @@ def disconnect(channel: Channel, db: Db, subject: Subject):
         db.commit()
 
 
-def receive(db: Session, channel: Channel, sender: str, text: str) -> None:
+def receive(db: Session, channel: Channel, sender: str, text: str) -> bool:
     if not re.fullmatch(r"[1-9]\d{0,19}", sender):
-        return
+        return False
     command, _, value = text.strip().partition(" ")
     if command.lower() in {"stop", "/stop"}:
         row = db.scalar(select(MessageSubscription).where(
@@ -92,9 +92,9 @@ def receive(db: Session, channel: Channel, sender: str, text: str) -> None:
         if row:
             db.delete(row)
             db.commit()
-        return
+        return False
     if command.lower() != ("/start" if channel == "telegram" else "link") or not TOKEN.fullmatch(value):
-        return
+        return False
     now = datetime.now(UTC).isoformat()
     row = db.scalar(select(MessageSubscription).where(
         MessageSubscription.channel == channel, MessageSubscription.challenge == digest(value),
@@ -104,8 +104,10 @@ def receive(db: Session, channel: Channel, sender: str, text: str) -> None:
         row.destination, row.challenge, row.expires, row.since = sender, None, None, now
         try:
             db.commit()
+            return True
         except IntegrityError:
             db.rollback()
+    return False
 
 
 @router.post("/webhooks/telegram")
@@ -117,8 +119,20 @@ async def telegram_webhook(request: Request, db: Db):
     payload = await request.json()
     message = payload.get("message", {})
     chat = message.get("chat", {})
-    if chat.get("type") == "private" and chat.get("id") == message.get("from", {}).get("id"):
-        receive(db, "telegram", str(chat["id"]), str(message.get("text", "")))
+    chat_id = chat.get("id")
+    if not isinstance(chat_id, int) or chat.get("type") != "private" or chat_id != message.get("from", {}).get("id"):
+        return {"ok": True}
+    text = str(message.get("text", "")).strip()
+    command, _, value = text.partition(" ")
+    linked = receive(db, "telegram", str(chat_id), text)
+    if command.lower() == "/start":
+        if linked:
+            reply = "Telegram is linked to FresherFlow. Return to the app and select Check connection."
+        elif not value:
+            reply = "Open FresherFlow → Alerts → Telegram and send the full linking command shown there."
+        else:
+            reply = "This linking command could not be used. Check your connection in FresherFlow or generate a new link."
+        return {"method": "sendMessage", "chat_id": chat_id, "text": reply}
     return {"ok": True}
 
 
