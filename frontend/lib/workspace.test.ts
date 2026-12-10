@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { initials, tags, toggle } from "./workspace";
+import { describe, expect, it, vi } from "vitest";
+import { api, initials, tags, toggle } from "./workspace";
 
 describe("workspace helpers", () => {
   it("normalizes fields entered as comma-separated tags", () => {
@@ -14,4 +14,13 @@ describe("workspace helpers", () => {
   it("generates initials from a name", () => {
     expect(initials("  Fresher   Flow AI ")).toBe("FF");
   });
+});
+
+it("shows a friendly message when the server sends a plain-text error", async () => {
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("Internal Server Error", { status: 500 }));
+  try {
+    await expect(api("test", "alerts")).rejects.toThrow("FresherFlow could not load this data.");
+  } finally {
+    fetchMock.mockRestore();
+  }
 });

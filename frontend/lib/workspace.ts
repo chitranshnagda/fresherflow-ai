@@ -35,9 +35,14 @@ export async function api<T>(token: string, path: string, options: RequestInit =
     headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json", ...options.headers },
   });
   if (response.status === 204) return undefined as T;
-  const data = await response.json();
-  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the values and try again.");
-  return data;
+  if (!response.ok) {
+    if (response.status >= 500 && response.status !== 503) {
+      throw new Error("FresherFlow could not load this data. Try again in a moment.");
+    }
+    const error = await response.json().catch(() => null);
+    throw new Error(typeof error?.detail === "string" ? error.detail : "The request could not be completed. Try again.");
+  }
+  return response.json();
 }
 export function download(name: string, content: string, type = "text/plain") {
   const url = URL.createObjectURL(new Blob([content], { type }));
