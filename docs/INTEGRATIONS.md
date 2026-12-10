@@ -2,7 +2,20 @@
 
 ## Supabase
 
-Use the project HTTPS URL for both backend and frontend. The frontend receives only the publishable key. Enable Google OAuth and email confirmation, set verification-code expiration and resend rate limits, and render `{{ .Token }}` in the email template. Use asymmetric JWT signing. Set trusted `app_metadata.role` to `admin` for authorized operators and require a session with MFA.
+Use the project HTTPS URL for both backend and frontend. The frontend receives only the publishable key. Enable Google OAuth and email confirmation, and set verification-code expiration and resend rate limits. Use asymmetric JWT signing. Set trusted `app_metadata.role` to `admin` for authorized operators and require a session with MFA.
+
+### Email sign-in codes
+
+In the Supabase dashboard, go to **Authentication → Emails** and edit both **Confirm signup** (first-time users) and **Magic Link** (returning users). Use this body in both templates and save each one.
+
+```html
+<h2>Your FresherFlow sign-in code</h2>
+<p>Enter this one-time code on the FresherFlow sign-in page.</p>
+<p><strong>{{ .Token }}</strong></p>
+```
+
+Use the app's **Send email code** button to request a fresh email, then enter the code and choose **Verify code**. Test with a new and a returning address. Configure custom SMTP in Supabase when sending codes to users outside the project team.
+
 
 ## Job providers
 
