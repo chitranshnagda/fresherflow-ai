@@ -107,3 +107,17 @@ def test_jsearch_can_use_an_approved_direct_alternative():
     assert feed.normalize(job)["url"] == "https://jobs.lever.co/example/job"
     job["apply_options"][1]["is_direct"] = False
     assert feed.normalize(job) is None
+
+
+def test_jsearch_board_fallback_is_labeled_and_restricted():
+    from app.providers import SearchFeed
+
+    feed = SearchFeed("jsearch", "intern", "test", set(), board_hosts=frozenset({"www.shine.com"}))
+    row = {
+        "job_id": "board-1", "job_title": "Data Intern", "employer_name": "Example",
+        "job_apply_link": "https://www.shine.com/jobs/example", "job_country": "IN",
+    }
+    result = feed.normalize(row)
+    assert result and result["source"] == "jsearch:job-board"
+    assert feed.normalize({**row, "job_apply_link": "https://www.shine.com.example/jobs/example"}) is None
+    assert feed.normalize({**row, "job_country": "US"}) is None

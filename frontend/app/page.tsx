@@ -31,7 +31,7 @@ function JobCard({ job, saved, onSave, onView }: { job: Job; saved: boolean; onS
     <div className="job-top"><div className={`company-logo ${color}`}>{initials(job.company)}</div>
       <Button className={`icon save ${saved ? "is-saved" : ""}`} onClick={onSave}
         aria-label={saved ? `Unsave ${job.title}` : `Save ${job.title}`} aria-pressed={saved}><Bookmark size={19} /></Button></div>
-    <h3>{job.title}</h3><p className="company-name">{job.company}{job.source === "jobicy" && " · Source: Jobicy"}</p>
+    <h3>{job.title}</h3><p className="company-name">{job.company}{job.source === "jobicy" ? " · Source: Jobicy" : job.source === "jsearch:job-board" ? " · Third-party job board" : ""}</p>
     <div className="job-location"><MapPin size={15} />{job.location}{job.location !== job.mode && <><span>·</span>{job.mode}</>}</div>
     <div className="pills"><span>{job.kind}</span>{job.category !== "Jobs" && <span>{job.category}</span>}{job.demo && <span className="sample">Sample listing</span>}
       {job.match.score !== null && <span className="match">{job.match.score}% match</span>}</div>
@@ -323,9 +323,9 @@ export default function Dashboard() {
         {!!detail.skills.length && <div><h3>Role skills</h3><div className="pills">{detail.skills.map((skill) => <span key={skill}>{skill}</span>)}</div></div>}
         {detail.match.score !== null && <p><strong>{detail.match.score}% match</strong><br />{detail.match.reasons.join(" · ") || "No listed preference matched."}</p>}
         {detail.deadline && <p>Application deadline {new Date(detail.deadline).toLocaleDateString("en-IN")}</p>}
-        <p className="muted">Source {detail.source === "jobicy" ? "Jobicy" : detail.source} · Verified {new Date(detail.verified).toLocaleDateString("en-IN")}</p>
+        <p className="muted">Source {detail.source === "jobicy" ? "Jobicy" : detail.source === "jsearch:job-board" ? "JSearch · Third-party job board" : detail.source} · Verified {new Date(detail.verified).toLocaleDateString("en-IN")}</p>
         <div className="actions">
-          {detail.url && detail.active && <Button asChild variant="primary"><a href={detail.url} target="_blank" rel="noreferrer">{detail.source === "jobicy" ? "View on Jobicy" : "Official application"} <ArrowUpRight size={16} /></a></Button>}
+          {detail.url && detail.active && <Button asChild variant="primary"><a href={detail.url} target="_blank" rel="noreferrer">{detail.source === "jobicy" ? "View on Jobicy" : detail.source === "jsearch:job-board" ? "View on job board" : "Official application"} <ArrowUpRight size={16} /></a></Button>}
           <Button disabled={!data || saving || data.applications.some((item) => item.job_id === detail.id)} onClick={() => data && save({ ...data, applications: [...data.applications, { job_id: detail.id, stage: "Preparing", notes: "" }] }, "Added to your application tracker")}>Track application</Button>
           <Button disabled={!data || saving} onClick={() => saveJob(detail)}>{data?.saved.includes(detail.id) ? "Unsave" : "Save job"}</Button>
         </div></div></Modal>}

@@ -35,7 +35,7 @@ def normalize_text(html: str) -> str:
     return " ".join(filter(None, parser.lines))[:16000]
 
 
-def valid_url(url: str, hosts: set[str]) -> bool:
+def valid_url(url: str, hosts: set[str] | frozenset[str]) -> bool:
     try:
         parts = urlsplit(url)
         return (
@@ -149,6 +149,7 @@ class SearchFeed:
     app_id: str = ""
     country: str = "in"
     snapshot: bool = False
+    board_hosts: frozenset[str] = frozenset()
 
     def fetch(self, client: httpx.Client) -> list[dict]:
         try:
@@ -247,7 +248,9 @@ class SearchFeed:
         title = row.get("job_title") or row.get("title")
         job_id = row.get("job_id") or row.get("id")
         url = row.get("job_apply_link") or row.get("apply_url") or row.get("link") or row.get("redirect_url")
+        third_party = False
         if self.namespace == "jsearch":
+            primary = url
             choices = [url] if row.get("job_apply_is_direct") is True else []
             options = row.get("apply_options")
             if isinstance(options, list):
@@ -256,9 +259,11 @@ class SearchFeed:
                     if isinstance(item, dict) and item.get("is_direct") is True
                 )
             url = next((link for link in choices if isinstance(link, str) and valid_url(link, self.hosts)), None)
+            if url is None and isinstance(primary, str) and valid_url(primary, self.board_hosts):
+                url, third_party = primary, True
         if (
             not isinstance(title, str) or not job_id or not isinstance(url, str)
-            or not valid_url(url, self.hosts) or SENIOR.search(title)
+            or not valid_url(url, self.board_hosts if third_party else self.hosts) or SENIOR.search(title)
             or not (early_career_level or EARLY_CAREER.search(title))
         ):
             return None
@@ -297,7 +302,8 @@ class SearchFeed:
             posted = None
         return {
             "id": hashlib.sha256(f"{self.namespace}:{job_id}".encode()).hexdigest(),
-            "source": self.namespace, "title": title[:240], "company": company[:160],
+            "source": "jsearch:job-board" if third_party else self.namespace,
+            "title": title[:240], "company": company[:160],
             "location": str(location or "Unspecified")[:200], "kind": kind,
             "mode": "Remote" if row.get("job_is_remote") is True else "Unspecified",
             "url": url, "description": description, "posted": posted,
@@ -312,7 +318,11 @@ class SearchFeed:
 def configured_search_feeds() -> list[SearchFeed]:
     query = os.getenv("AGGREGATOR_QUERY", "").strip()
     hosts = {host.strip().lower() for host in os.getenv("AGGREGATOR_OFFICIAL_HOSTS", "").split(",") if host.strip()}
-    if not hosts:
+    board_hosts = frozenset({
+        "www.shine.com", "in.linkedin.com", "www.linkedin.com", "unstop.com",
+        "www.glassdoor.co.in", "www.simplyhired.co.in",
+    }) if os.getenv("JSEARCH_ALLOW_JOB_BOARDS", "").lower() == "true" else frozenset()
+    if not hosts and not board_hosts:
         return []
     country = os.getenv("AGGREGATOR_COUNTRY", "in").lower()
     if not re.fullmatch(r"[a-z]{2}", country):
@@ -330,10 +340,11 @@ def configured_search_feeds() -> list[SearchFeed]:
                     raise ValueError("Set at most six JSEARCH_QUERIES")
             elif not source_query and country == "in":
                 source_query = "fresher jobs in India\ngraduate trainee jobs in India\ninternships in India"
-        if key and source_query and (name != "adzuna" or app_id):
+        allowed_boards = board_hosts if name == "jsearch" else frozenset()
+        if key and source_query and (hosts or allowed_boards) and (name != "adzuna" or app_id):
             if name == "jooble" and not re.fullmatch(r"[A-Za-z0-9_-]+", key):
                 raise ValueError("Invalid JOOBLE_API_KEY format")
-            feeds.append(SearchFeed(name, source_query, key, hosts, app_id, country))
+            feeds.append(SearchFeed(name, source_query, key, hosts, app_id, country, board_hosts=allowed_boards))
     return feeds
 
 
