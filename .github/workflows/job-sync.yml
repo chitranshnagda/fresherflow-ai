@@ -47,7 +47,11 @@ jobs:
           JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
         run: |
           python - <<'PY'
+          import logging
           import os
+
+          logging.basicConfig(level=logging.INFO, format="%(message)s")
+          logging.getLogger("httpx").setLevel(logging.WARNING)
 
           if not os.environ.get("DATABASE_URL"):
               raise SystemExit("Set the JOB_SYNC_DATABASE_URL GitHub Actions secret before running the import.")
@@ -65,6 +69,17 @@ jobs:
           print(f"Importing {len(sources)} configured feed(s).", flush=True)
           try:
               refresh_jobs.run()
+              from sqlalchemy import func, select
+              from sqlalchemy.orm import Session
+              from app.db import Job, engine
+              from datetime import UTC, datetime
+
+              with Session(engine) as db:
+                  counts = db.execute(select(Job.source, func.count()).where(
+                      Job.active.is_(True), Job.demo.is_(False),
+                      (Job.deadline.is_(None)) | (Job.deadline > datetime.now(UTC).isoformat()),
+                  ).group_by(Job.source)).all()
+              print("Active production listings by source:", dict(counts))
           except Exception as error:
               raise SystemExit(f"Job import failed ({type(error).__name__}). Check the database and feed configuration.") from None
           print("Job import completed. Listings still must satisfy the early-career and application-link rules.")

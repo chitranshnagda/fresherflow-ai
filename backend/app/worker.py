@@ -43,6 +43,7 @@ def refresh_jobs():
                 log.warning("Board fetch failed for %s", adapter.namespace)
                 failures.append(exc)
                 continue
+            log.info("%s: %s eligible listings to write.", adapter.namespace, len(rows))
             with Session(engine) as db, db.begin():
                 if adapter.snapshot:
                     existing = select(Job).where(Job.source == adapter.namespace, Job.active.is_(True))

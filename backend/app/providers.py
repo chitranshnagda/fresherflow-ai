@@ -2,6 +2,7 @@ import hashlib
 import logging
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
@@ -196,9 +197,24 @@ class SearchFeed:
                     keys = sorted(key for key in payload if re.fullmatch(r"[A-Za-z_]{1,32}", key)) if isinstance(payload, dict) else []
                     log.warning("JSearch response shape: %s, fields: %s", type(payload).__name__, ", ".join(keys[:12]))
                     raise ValueError("Unexpected search feed response")
-                for row in rows:
-                    if isinstance(row, dict) and (job := self.normalize(row)):
-                        entries[job["id"]] = job
+                objects = [row for row in rows if isinstance(row, dict)]
+                accepted = [job for row in objects if (job := self.normalize(row))]
+                log.info("JSearch returned %s rows; %s passed import rules.", len(rows), len(accepted))
+                if objects and not accepted:
+                    sample_keys = sorted(key for key in objects[0] if re.fullmatch(r"[A-Za-z_]{1,40}", key))
+                    hosts = Counter()
+                    for row in objects:
+                        url = row.get("job_apply_link") or row.get("apply_url") or row.get("url") or ""
+                        try:
+                            host = urlsplit(str(url)).hostname
+                        except ValueError:
+                            continue
+                        if host and re.fullmatch(r"[a-z0-9.-]{1,120}", host):
+                            hosts[host] += 1
+                    log.info("JSearch fields: %s", ", ".join(sample_keys[:55]))
+                    log.info("JSearch application host counts: %s", dict(hosts.most_common(12)))
+                    log.info("JSearch direct links reported: %s", sum(row.get("job_apply_is_direct") is True for row in objects))
+                entries.update((job["id"], job) for job in accepted)
             return list(entries.values())
         else:
             response = client.post(
