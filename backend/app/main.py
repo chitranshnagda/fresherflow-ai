@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -74,7 +74,15 @@ def serialize(job: Job) -> dict:
 @app.get("/api/v1/health")
 def health(db: Db):
     db.execute(select(1)).scalar_one()
-    return {"status": "ok", "demo": DEMO}
+    tables = set(inspect(db.connection()).get_table_names())
+    expected = set(Base.metadata.tables)
+    if expected <= tables:
+        schema = "ready"
+    elif (expected | {"alembic_version"}) & tables:
+        schema = "incomplete"
+    else:
+        schema = "missing"
+    return {"status": "ok", "demo": DEMO, "schema": schema}
 
 
 @app.get("/api/v1/workspace")

@@ -76,6 +76,9 @@ export default function Dashboard() {
   });
   const [hindi, setHindi] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [workspaceFailed, setWorkspaceFailed] = useState(false);
+  const [jobsFailed, setJobsFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [sort, setSort] = useState("match");
   const [message, setMessage] = useState("");
@@ -107,10 +110,13 @@ export default function Dashboard() {
     if (!token) return;
     let current = true;
     api<{ revision: number; data: Workspace }>(token, "workspace").then((value) => {
-      if (current) setWorkspace(value);
-    }).catch((error: Error) => { if (current) setMessage(error.message); });
+      if (current) {
+        setWorkspace(value);
+        setWorkspaceFailed(false);
+      }
+    }).catch(() => { if (current) setWorkspaceFailed(true); });
     return () => { current = false; };
-  }, [token]);
+  }, [token, loadAttempt]);
 
   useEffect(() => {
     if (!token) return;
@@ -120,11 +126,14 @@ export default function Dashboard() {
       ? api<Job[]>(token, "semantic-search", { method: "POST", body: JSON.stringify({ query: filters.query }) })
       : api<Job[]>(token, `jobs?${params}`);
     request.then((value) => {
-      if (current) setJobs(value);
-    }).catch((error: Error) => { if (current) { setJobs([]); setMessage(error.message); } })
+      if (current) {
+        setJobs(value);
+        setJobsFailed(false);
+      }
+    }).catch(() => { if (current) { setJobs([]); setJobsFailed(true); } })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [token, filters, semantic, workspace?.revision]);
+  }, [token, filters, semantic, workspace?.revision, loadAttempt]);
 
   useEffect(() => {
     if (!token || !data || !["Saved jobs", "Applications"].includes(section)) return;
@@ -163,6 +172,13 @@ export default function Dashboard() {
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
+  function retryLoad() {
+    setWorkspaceFailed(false);
+    setJobsFailed(false);
+    setLoading(true);
+    setLoadAttempt((attempt) => attempt + 1);
+  }
+
   function apply(next: Search, byMeaning = false) { setLoading(true); setSemantic(byMeaning); setFilters({ ...next }); }
   function tab(value: (typeof tabs)[number]) {
     setActiveTab(value);
@@ -258,16 +274,19 @@ export default function Dashboard() {
               <Button className="secondary" disabled={!data || saving} onClick={() => data && save({ ...data, searches: [...data.searches, filters] }, "Search saved")}><Plus size={17} /> Save search</Button></div>
             <div className="list-toolbar"><nav aria-label="Job categories" className="tabs">{tabs.map((value) => <button key={value} onClick={() => tab(value)} aria-pressed={activeTab === value}>{value}</button>)}</nav>
               <label className="sort"><ArrowDown size={15} /><select aria-label="Sort jobs" value={sort} onChange={(event) => setSort(event.target.value)}><option value="match">Best match</option><option value="newest">Newest</option></select><ChevronDown size={13} /></label></div>
-            <div className="results-line"><span>{loading ? "Finding opportunities…" : `${ranked.length} opportunities`}</span>
+            <div className="results-line"><span>{loading ? "Finding opportunities…" : jobsFailed ? "Jobs unavailable" : `${ranked.length} opportunities`}</span>
               {semantic && <button className="text-button" onClick={() => apply(draft)}>Search by keywords <ArrowRight size={13} /></button>}
               {filters.recommended && !semantic && <button className="text-button" onClick={() => { const next = { ...draft, recommended: false }; setDraft(next); apply(next); }}>Recommended <X size={13} /></button>}</div>
             {loading ? <div className="job-grid">{[0, 1, 2].map((item) => <div key={item} className="job-card skeleton" />)}</div> :
+              jobsFailed ? <div className="empty panel"><p role="alert">Could not load job listings.</p><Button onClick={retryLoad}>Try again</Button></div> :
               ranked.length ? <div className="job-grid">{ranked.map((job) => <JobCard key={job.id} job={job} saved={data?.saved.includes(job.id) ?? false} onSave={() => saveJob(job)} onView={() => setDetail(job)} />)}</div>
               : <div className="empty panel"><SearchIcon size={26} /><h3>No matching opportunities</h3><p>Try a different title, location or filter.</p><Button onClick={() => { setDraft(emptySearch); tab("All opportunities"); apply(emptySearch); }}>Clear filters</Button></div>}
           </section>
         </> : <>
           <div className="inner-heading"><h1>{hindi ? navigation.find((item) => item.label === section)?.hindi : section}</h1></div>
-          {!data ? <div className="panel empty"><p>Loading workspace…</p></div> : <>
+          {!data ? <div className="panel empty">{workspaceFailed
+            ? <><p role="alert">Could not load your workspace.</p><Button onClick={retryLoad}>Try again</Button></>
+            : <p>Loading workspace…</p>}</div> : <>
           {section === "My profile" && <ProfileForm key={data.profile.name} profile={data.profile} busy={saving} onSave={(profile) => save({ ...data, profile })} onBlacklist={() => setBlackOpen(true)} onExport={() => download("fresherflow-workspace.json", JSON.stringify(data, null, 2), "application/json")}
             onDelete={async () => {
               if (!window.confirm("Delete your saved workspace data?")) return;

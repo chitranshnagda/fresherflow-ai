@@ -107,3 +107,14 @@ test("dashboard section survives reload and follows browser history", async ({ p
   await page.goForward();
   await expect(page.getByRole("heading", { name: "Applications", exact: true })).toBeVisible();
 });
+
+test("workspace failure shows a retry and recovers", async ({ page }) => {
+  const endpoint = "**/api/v1/workspace";
+  await page.route(endpoint, (route) => route.fulfill({ status: 500, body: "Internal Server Error" }));
+  await page.goto("/?section=profile");
+  await expect(page.getByRole("alert").filter({ hasText: "Could not load your workspace." })).toBeVisible();
+  await expect(page.getByText("Loading workspace…")).toHaveCount(0);
+  await page.unroute(endpoint);
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Education and preferences" })).toBeVisible();
+});

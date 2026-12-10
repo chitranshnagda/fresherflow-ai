@@ -145,3 +145,13 @@ def test_signed_auth_checks_audience_issuer_and_expiry(client, monkeypatch):
     assert get(aud="other").status_code == 401
     assert get(iss="https://other.example.invalid").status_code == 401
     assert get(exp=now - timedelta(seconds=1)).status_code == 401
+
+
+def test_health_distinguishes_database_connection_from_schema(client):
+    assert client.get("/api/v1/health").json()["schema"] == "ready"
+    Base.metadata.tables["workspaces"].drop(engine)
+    assert client.get("/api/v1/health").json()["schema"] == "incomplete"
+    Base.metadata.drop_all(engine)
+    result = client.get("/api/v1/health").json()
+    assert result["status"] == "ok"
+    assert result["schema"] == "missing"
