@@ -185,8 +185,15 @@ class SearchFeed:
                     params={"query": query, "country": self.country, "num_pages": 1},
                 )
                 response.raise_for_status()
-                rows = response.json()["data"]
+                payload = response.json()
+                rows = payload.get("data") if isinstance(payload, dict) else payload
+                if isinstance(rows, dict):
+                    rows = rows.get("jobs") or rows.get("results") or []
+                if not isinstance(rows, list) and isinstance(payload, dict):
+                    rows = payload.get("jobs") or payload.get("results")
                 if not isinstance(rows, list):
+                    keys = sorted(key for key in payload if re.fullmatch(r"[A-Za-z_]{1,32}", key)) if isinstance(payload, dict) else []
+                    log.warning("JSearch response shape: %s, fields: %s", type(payload).__name__, ", ".join(keys[:12]))
                     raise ValueError("Unexpected search feed response")
                 for row in rows:
                     if isinstance(row, dict) and (job := self.normalize(row)):
