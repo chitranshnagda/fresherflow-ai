@@ -1,0 +1,62 @@
+name: Import job listings
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 */6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: production-job-import
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.FRESHERFLOW_SCHEDULED_IMPORTS == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - name: Import authorized feeds
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.JOB_SYNC_DATABASE_URL }}
+          GREENHOUSE_BOARDS: ${{ vars.GREENHOUSE_BOARDS }}
+          LEVER_BOARDS: ${{ vars.LEVER_BOARDS }}
+          AGGREGATOR_QUERY: ${{ vars.AGGREGATOR_QUERY }}
+          AGGREGATOR_COUNTRY: ${{ vars.AGGREGATOR_COUNTRY || 'in' }}
+          AGGREGATOR_OFFICIAL_HOSTS: ${{ vars.AGGREGATOR_OFFICIAL_HOSTS }}
+          JSEARCH_API_KEY: ${{ secrets.JSEARCH_API_KEY }}
+          ADZUNA_APP_ID: ${{ vars.ADZUNA_APP_ID }}
+          ADZUNA_API_KEY: ${{ secrets.ADZUNA_API_KEY }}
+          JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os
+
+          if not os.environ.get("DATABASE_URL"):
+              raise SystemExit("Set the JOB_SYNC_DATABASE_URL GitHub Actions secret before running the import.")
+
+          from app.providers import configured
+          from app.worker import refresh_jobs
+
+          try:
+              sources = configured()
+          except ValueError:
+              raise SystemExit("Check the job feed configuration in GitHub Actions variables.") from None
+          if not sources:
+              raise SystemExit("Configure at least one authorized board or search feed.")
+
+          print(f"Importing {len(sources)} configured feed(s).", flush=True)
+          try:
+              refresh_jobs.run()
+          except Exception as error:
+              raise SystemExit(f"Job import failed ({type(error).__name__}). Check the database and feed configuration.") from None
+          print("Job import completed. Listings still must satisfy the early-career and application-link rules.")
+          PY

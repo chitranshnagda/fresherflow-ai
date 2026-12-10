@@ -82,7 +82,15 @@ def health(db: Db):
         schema = "incomplete"
     else:
         schema = "missing"
-    return {"status": "ok", "demo": DEMO, "schema": schema}
+    has_listings = None
+    if schema == "ready":
+        now = datetime.now(UTC).isoformat()
+        catalog = select(Job.id).where(
+            Job.demo.is_(DEMO), Job.active.is_(True),
+            (Job.deadline.is_(None)) | (Job.deadline > now),
+        ).limit(1)
+        has_listings = db.scalar(catalog) is not None
+    return {"status": "ok", "demo": DEMO, "schema": schema, "has_listings": has_listings}
 
 
 @app.get("/api/v1/workspace")

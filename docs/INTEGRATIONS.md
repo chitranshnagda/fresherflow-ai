@@ -60,3 +60,12 @@ try {
 ```
 
 Open the FresherFlow alerts dialog, select **Telegram → Link account**, and open Telegram. If Telegram sends only `/start`, copy and send the complete linking command shown under Telegram in FresherFlow. A successful link produces a bot confirmation. Return to FresherFlow and click **Check connection**.
+
+## Import jobs without a persistent worker
+
+The **Import job listings** GitHub Actions workflow runs the existing feed importer once and writes to the application database. It does not run email or messaging alerts.
+
+1. In the private repository, go to **Settings → Secrets and variables → Actions**. Add a repository secret named `JOB_SYNC_DATABASE_URL` with the app database connection string. Use a database role that can read and write the jobs table. Apply the database migrations before the first import.
+2. Under **Variables**, set `GREENHOUSE_BOARDS` or `LEVER_BOARDS` to comma-separated employer board slugs you are authorized to use. For example, if the permitted URL is `https://job-boards.greenhouse.io/example`, enter `example` under `GREENHOUSE_BOARDS`. Search aggregators instead require the corresponding API secret and the approved query and hosts described above.
+3. Open **Actions → Import job listings → Run workflow**, choose `main`, and run it. Reload the dashboard after the workflow succeeds. A run can succeed with zero results if the selected feeds have no eligible postings.
+4. To opt into automatic imports every six hours, set the repository variable `FRESHERFLOW_SCHEDULED_IMPORTS` to `true`. Use either this schedule or Celery Beat to refresh boards for a given database.
