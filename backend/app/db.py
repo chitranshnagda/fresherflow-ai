@@ -9,6 +9,11 @@ DEMO = os.getenv("FRESHERFLOW_DEMO") == "1"
 DATABASE_URL = os.getenv("DATABASE_URL") or (
     "sqlite:///./demo.sqlite" if DEMO else "postgresql+psycopg://fresherflow@db/fresherflow"
 )
+# Supabase copies a generic PostgreSQL URI. SQLAlchemy defaults that URI to psycopg2.
+for scheme in ("postgresql://", "postgres://"):
+    if DATABASE_URL.startswith(scheme):
+        DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL.removeprefix(scheme)
+        break
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
 
