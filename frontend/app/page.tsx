@@ -339,7 +339,7 @@ export default function Dashboard() {
           const next = { ...emptySearch, query: draft.query.trim() };
           setDraft(next); setActiveTab("All opportunities"); apply(next, true); setFilterOpen(false);
         }}>Find similar roles</Button>}</div></form></Modal>}
-    {noticeOpen && <Modal title="Email alerts" onClose={() => setNoticeOpen(false)}><EmailAlerts token={token!} /><hr /><MessageAlerts token={token!} /></Modal>}
+    {noticeOpen && <Modal title="Email alerts" onClose={() => setNoticeOpen(false)}><EmailAlerts token={token!} demo={session.demo} /><hr /><MessageAlerts token={token!} /></Modal>}
     {helpOpen && <Modal title="Help & support" onClose={() => setHelpOpen(false)}><div className="stack"><p>Discover roles by title, skill, company or location. Save promising jobs and track applications as you prepare.</p><p>Complete your profile to see a match score based on listed skills, preferred locations and employment type.</p>{session.demo && <p>Sample listings are for practice. Keep personal information out of this demo workspace.</p>}</div></Modal>}
     {notesId && data && <Modal title="Application notes" onClose={() => setNotesId(undefined)}><form className="stack" onSubmit={async (event) => {
       event.preventDefault();

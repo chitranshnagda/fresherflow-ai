@@ -256,8 +256,8 @@ def set_alerts(payload: AlertRequest, db: Db, claims: Annotated[dict, Depends(cl
             audit(db, claims["sub"], "alerts.disabled")
             db.commit()
         return get_alerts(db, claims["sub"])
-    if not get_alerts(db, claims["sub"])["available"]:
-        raise HTTPException(503, "Email alerts require a configured mail sender")
+    if DEMO:
+        raise HTTPException(503, "Email preferences are unavailable in the demo workspace")
     email = verified_email(claims)
     since = datetime.now(UTC).isoformat()
     if row:

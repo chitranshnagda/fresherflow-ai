@@ -134,7 +134,7 @@ export function Insights({ token, demo }: { token: string; demo: boolean }) {
 }
 
 
-export function EmailAlerts({ token }: { token: string }) {
+export function EmailAlerts({ token, demo }: { token: string; demo: boolean }) {
   const [settings, setSettings] = useState<{ cadence: string; available: boolean }>();
   const [draft, setDraft] = useState("off");
   const [message, setMessage] = useState("");
@@ -154,17 +154,21 @@ export function EmailAlerts({ token }: { token: string }) {
         method: "PUT", body: JSON.stringify({ cadence: draft }),
       });
       setSettings(value);
-      setMessage("Email preferences saved.");
+      setMessage(value.available || value.cadence === "off"
+        ? "Email preferences saved."
+        : "Email preferences saved. Delivery will start once email alerts are configured.");
     } catch (error) { setMessage((error as Error).message); }
     finally { setSaving(false); }
   }}>
     <p className="muted">Get matches sent to your sign-in email based on your skills, location and pay preferences.</p>
-    {settings && <><label>Delivery frequency<select value={draft} onChange={(event) => setDraft(event.target.value)} disabled={saving}>
-      <option value="off">Off</option><option value="instant" disabled={!settings.available}>As matches are discovered</option>
-      <option value="daily" disabled={!settings.available}>Daily</option><option value="weekly" disabled={!settings.available}>Weekly</option>
+    {settings && <><label>Delivery frequency<select value={draft} onChange={(event) => setDraft(event.target.value)} disabled={saving || demo}>
+      <option value="off">Off</option><option value="instant">As matches are discovered</option>
+      <option value="daily">Daily</option><option value="weekly">Weekly</option>
     </select></label>
-    {!settings.available && <p className="muted">Email delivery is unavailable in this workspace.</p>}
-    <Button className="primary" disabled={saving || draft === settings.cadence}>Save preferences</Button></>}
+    {!settings.available && <p className="muted">{demo
+      ? "Email delivery is unavailable in this workspace."
+      : "Email delivery isn’t configured yet. You can save a frequency now and receive alerts once delivery is enabled."}</p>}
+    <Button className="primary" disabled={demo || saving || draft === settings.cadence}>Save preferences</Button></>}
     {!settings && !message && <p>Loading preferences…</p>}
     {message && <p role="status">{message}</p>}
   </form>;

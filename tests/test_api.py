@@ -155,3 +155,19 @@ def test_health_distinguishes_database_connection_from_schema(client):
     result = client.get("/api/v1/health").json()
     assert result["status"] == "ok"
     assert result["schema"] == "missing"
+
+
+def test_signed_in_user_can_save_cadence_without_a_mail_sender(client, monkeypatch):
+    from app import main
+    from app.auth import claims_for
+
+    monkeypatch.setattr(main, "DEMO", False)
+    monkeypatch.setattr(main, "email_transport", lambda: None)
+    monkeypatch.setitem(app.dependency_overrides, claims_for, lambda: {
+        "sub": "test-user", "email": "reader@example.org",
+    })
+
+    saved = client.put("/api/v1/alerts", json={"cadence": "daily"})
+    assert saved.status_code == 200
+    assert saved.json() == {"cadence": "daily", "available": False}
+    assert client.get("/api/v1/alerts").json() == saved.json()
