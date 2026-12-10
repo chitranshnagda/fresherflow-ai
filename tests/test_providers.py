@@ -56,3 +56,18 @@ def test_jobicy_preserves_attribution_link_and_original_title():
     assert job["mode"] == "Remote"
     assert JobicyFeed().normalize({**row, "jobLevel": "Senior"}) is None
     assert JobicyFeed().normalize({**row, "url": "https://other.example/jobs/23"}) is None
+
+
+def test_jsearch_india_labels_only_confirmed_country_and_keeps_remote():
+    from app.providers import SearchFeed
+
+    feed = SearchFeed("jsearch", "internship in India", "test", {"careers.example.org"}, country="in")
+    row = {
+        "job_id": "ind-1", "job_title": "Data Intern", "employer_name": "Example",
+        "job_apply_link": "https://careers.example.org/roles/1", "job_apply_is_direct": True,
+        "job_city": "Pune", "job_state": "Maharashtra", "job_country": "IN", "job_is_remote": True,
+    }
+    result = feed.normalize(row)
+    assert result and result["location"] == "Pune, Maharashtra, India"
+    assert result["mode"] == "Remote"
+    assert feed.normalize({**row, "job_country": "US"}) is None

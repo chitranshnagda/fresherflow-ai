@@ -130,7 +130,8 @@ def configured() -> list[Adapter]:
             if slug:
                 boards.append(Board(provider, slug))
     if os.getenv("JOBICY_ENABLED", "").lower() == "true":
-        boards.append(JobicyFeed())
+        geo = os.getenv("JOBICY_GEO", "").strip()
+        boards.append(JobicyFeed(geo="" if geo == "all" else geo))
     return [*boards, *configured_search_feeds()]
 
 
@@ -158,12 +159,21 @@ class SearchFeed:
             )
             result_key = "results"
         elif self.namespace == "jsearch":
-            response = client.get(
-                "https://jsearch.p.rapidapi.com/search",
-                headers={"X-RapidAPI-Key": self.key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"},
-                params={"query": self.query, "country": self.country, "num_pages": 1},
-            )
-            result_key = "data"
+            entries = {}
+            for query in self.query.splitlines():
+                response = client.get(
+                    "https://jsearch.p.rapidapi.com/search",
+                    headers={"X-RapidAPI-Key": self.key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"},
+                    params={"query": query, "country": self.country, "num_pages": 1},
+                )
+                response.raise_for_status()
+                rows = response.json()["data"]
+                if not isinstance(rows, list):
+                    raise ValueError("Unexpected search feed response")
+                for row in rows:
+                    if isinstance(row, dict) and (job := self.normalize(row)):
+                        entries[job["id"]] = job
+            return list(entries.values())
         else:
             response = client.post(
                 f"https://jooble.org/api/{self.key}",
@@ -195,6 +205,18 @@ class SearchFeed:
         location = row.get("job_location") or row.get("location")
         if isinstance(location, dict):
             location = location.get("display_name")
+        if self.namespace == "jsearch":
+            country = str(row.get("job_country") or "").strip()
+            if self.country == "in" and country and country.lower() not in {"in", "india"}:
+                return None
+            if not location:
+                location = ", ".join(dict.fromkeys(
+                    part.strip() for part in (row.get("job_city"), row.get("job_state"))
+                    if isinstance(part, str) and part.strip()
+                ))
+            if self.country == "in" and country.lower() in {"in", "india"}:
+                if not re.search(r"\bindia\b", str(location or ""), re.I):
+                    location = f"{location}, India" if location else "India"
         description = normalize_text(str(row.get("job_description") or row.get("description") or row.get("snippet") or ""))
         if EXPERIENCED.search(description):
             return None
@@ -225,7 +247,7 @@ class SearchFeed:
 def configured_search_feeds() -> list[SearchFeed]:
     query = os.getenv("AGGREGATOR_QUERY", "").strip()
     hosts = {host.strip().lower() for host in os.getenv("AGGREGATOR_OFFICIAL_HOSTS", "").split(",") if host.strip()}
-    if not query or not hosts:
+    if not hosts:
         return []
     country = os.getenv("AGGREGATOR_COUNTRY", "in").lower()
     if not re.fullmatch(r"[a-z]{2}", country):
@@ -234,15 +256,25 @@ def configured_search_feeds() -> list[SearchFeed]:
     for name in ("adzuna", "jsearch", "jooble"):
         key = os.getenv(f"{name.upper()}_API_KEY", "").strip()
         app_id = os.getenv("ADZUNA_APP_ID", "").strip() if name == "adzuna" else ""
-        if key and (name != "adzuna" or app_id):
+        source_query = query
+        if name == "jsearch":
+            overrides = os.getenv("JSEARCH_QUERIES", "")
+            if overrides:
+                source_query = "\n".join(dict.fromkeys(line.strip() for line in overrides.splitlines() if line.strip()))
+                if len(source_query.splitlines()) > 6:
+                    raise ValueError("Set at most six JSEARCH_QUERIES")
+            elif not source_query and country == "in":
+                source_query = "fresher jobs in India\ngraduate trainee jobs in India\ninternships in India"
+        if key and source_query and (name != "adzuna" or app_id):
             if name == "jooble" and not re.fullmatch(r"[A-Za-z0-9_-]+", key):
                 raise ValueError("Invalid JOOBLE_API_KEY format")
-            feeds.append(SearchFeed(name, query, key, hosts, app_id, country))
+            feeds.append(SearchFeed(name, source_query, key, hosts, app_id, country))
     return feeds
 
 
 @dataclass
 class JobicyFeed:
+    geo: str = ""
     namespace: str = "jobicy"
     snapshot: bool = False
 
@@ -252,6 +284,8 @@ class JobicyFeed:
         seen = set()
         for _ in range(20):
             params = {"count": "100", "level": "entry-level,junior"}
+            if self.geo:
+                params["geo"] = self.geo
             if cursor:
                 params["cursor"] = cursor
             request = client.get("https://jobicy.com/api/jobs", params=params)

@@ -71,3 +71,9 @@ The **Import job listings** GitHub Actions workflow runs the existing feed impor
 4. To opt into automatic imports every six hours, set the repository variable `FRESHERFLOW_SCHEDULED_IMPORTS` to `true`. Use either this schedule or Celery Beat to refresh boards for a given database.
 
 The GitHub Actions import includes Jobicy by default, so the first run needs only the database secret. Jobicy allows redistribution of its public feed with attribution and links back to the original Jobicy posting. FresherFlow stores matching early-career roles from up to 20 cursor pages of each pass and honors the source expiry date when supplied. Set the repository variable `JOBICY_ENABLED` to `false` to exclude this source. For worker deployments, opt in with `JOBICY_ENABLED=true`. [Jobicy API terms and pagination](https://jobicy.com/jobs-rss-feed)
+
+### India-focused jobs
+
+- The Actions import defaults `JOBICY_GEO` to `india` to request remote roles open to applicants in India. Set it to `all` to import from every region. Cards retain the provider's eligibility label, such as APAC. This setting affects future imports and does not reclassify previously imported roles.
+- For a broader set of India-based roles, subscribe to JSearch on RapidAPI and save the key as the GitHub Actions secret `JSEARCH_API_KEY`. Set `AGGREGATOR_COUNTRY=in` and set `AGGREGATOR_OFFICIAL_HOSTS` to the employer and ATS hosts approved for your feed, separated by commas. A provider result must include a direct approved application link.
+- JSearch defaults to three India searches for fresher roles, graduate trainee positions, and internships if no shared query is set. To override this, set the variable `JSEARCH_QUERIES` to up to six searches, one per line. Each search requests one result page and can consume API quota. India stays in the saved location when the provider explicitly confirms the country.

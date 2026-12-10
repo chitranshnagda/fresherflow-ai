@@ -27,6 +27,8 @@ jobs:
         working-directory: backend
         env:
           JOBICY_ENABLED: ${{ vars.JOBICY_ENABLED || 'true' }}
+          JOBICY_GEO: ${{ vars.JOBICY_GEO || 'india' }}
+          JSEARCH_QUERIES: ${{ vars.JSEARCH_QUERIES }}
           DATABASE_URL: ${{ secrets.JOB_SYNC_DATABASE_URL }}
           GREENHOUSE_BOARDS: ${{ vars.GREENHOUSE_BOARDS }}
           LEVER_BOARDS: ${{ vars.LEVER_BOARDS }}
