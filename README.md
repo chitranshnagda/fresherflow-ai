@@ -1,10 +1,30 @@
 # FresherFlow AI
 
-A job discovery and career workspace for students and recent graduates. FastAPI stores profiles, saved searches, tracked applications, and job data. Next.js serves the web dashboard. PostgreSQL, Redis, Celery and Beat run the provider ingestion and email alert pipeline.
+FresherFlow helps students and recent graduates discover early-career opportunities and manage their job search. Use one workspace to set preferences, save jobs and searches, track applications, and prepare for interviews.
 
-## Run the demo
+[Open FresherFlow](https://fresherflow-ai-zarj.vercel.app) · [API health](https://fresherflow-ai.fastapicloud.dev/api/v1/health) · [API reference](https://fresherflow-ai.fastapicloud.dev/docs)
 
-From the repository root with Node 22+ and Python 3.12:
+## Features
+
+- **Job discovery.** Search and filter listings, review skill matches, and follow original application links. Live listings depend on the configured feeds.
+- **Application workspace.** Save jobs and searches, track application stages, and record notes.
+- **Career toolkit.** Analyze résumé text, export to PDF, track skill gaps, and practice interviews with guided prompts.
+- **Preferences and alerts.** Set location and pay preferences, choose an email digest frequency, and link a messaging account when its provider is configured.
+
+## Production status
+
+| Component | Status |
+| --- | --- |
+| Frontend | Deployed on Vercel |
+| API and database | FastAPI Cloud connects to Supabase PostgreSQL |
+| Google sign-in | Configured through Supabase Auth |
+| Telegram | Account linking confirmed. Automatic digests require a running worker, scheduler, Redis, and a configured job feed. |
+| WhatsApp | Integration code is available. Meta setup and live verification are pending. |
+| Email delivery | Frequency preferences can be saved. Delivery requires a configured Resend or SMTP sender and the background services. |
+
+## Run the local demo
+
+From the repository root with Node.js 22+ and Python 3.12 on Linux, macOS, or WSL:
 
 ```sh
 python3 -m venv backend/.venv
@@ -13,14 +33,31 @@ npm --prefix frontend ci
 ./infrastructure/run-demo.sh
 ```
 
-Open http://127.0.0.1:3000. The demo has six labeled samples, a persistent SQLite workspace and one shared preview identity. Use practice data. The dashboard shows the same workflows that production sessions use. External delivery, official applications, and model generation are unavailable in the demo.
+Open `http://127.0.0.1:3000`. The demo uses six labeled sample listings, SQLite, and a shared preview identity. Use practice data. Live providers, model generation, and outbound messages require a configured deployment.
 
-## Run with PostgreSQL and Redis
+## Run PostgreSQL and Redis locally
 
-Copy `.env.example` to `.env`, set a PostgreSQL password and its URL-encoded value in `DATABASE_URL`, and configure the Supabase settings. Then run:
+Copy `.env.example` to `.env`, set `POSTGRES_PASSWORD` and `DATABASE_URL` with matching credentials, and configure Supabase Auth if you want to sign in. Then run:
 
 ```sh
 docker compose up --build
 ```
 
-Compose runs migrations before starting the API and workers. Public deployment requires a TLS proxy, Supabase configuration, operational monitoring and access controls. See [deployment](docs/DEPLOYMENT.md), [integrations](docs/INTEGRATIONS.md) and [release status](docs/ROADMAP.md).
+Compose applies Alembic migrations before starting the API and background services.
+
+## Deploy and configure integrations
+
+1. **Database.** Use Supabase PostgreSQL. Apply migrations with `alembic upgrade head` from `backend/`. For a fresh Supabase database, you can use the SQL Editor with the [bootstrap script](infrastructure/supabase-bootstrap.sql).
+2. **API.** Deploy the `backend` directory on FastAPI Cloud with Python 3.12. Set `DATABASE_URL` and `SUPABASE_URL` in the host’s environment settings.
+3. **Frontend.** Import the repo into Vercel with `frontend` as the root directory. Set `BACKEND_URL`, `NEXT_PUBLIC_SUPABASE_URL`, and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Set the Vercel URL as the Supabase Auth Site URL and add it to Redirect URLs.
+4. **Background jobs.** Run a Celery worker and one Beat scheduler with Redis. Configure authorized job feeds and the delivery providers you want to use.
+
+Keep database credentials, bot tokens, and provider secrets in your hosting environment settings.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Deployment](docs/DEPLOYMENT.md)
+- [Provider and webhook setup](docs/INTEGRATIONS.md)
+- [Testing](docs/TESTING.md)
+- [Release status](docs/ROADMAP.md)
