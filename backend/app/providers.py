@@ -203,6 +203,7 @@ class SearchFeed:
                 if objects and not accepted:
                     sample_keys = sorted(key for key in objects[0] if re.fullmatch(r"[A-Za-z_]{1,40}", key))
                     hosts = Counter()
+                    direct_hosts = Counter()
                     for row in objects:
                         url = row.get("job_apply_link") or row.get("apply_url") or row.get("url") or ""
                         try:
@@ -213,6 +214,20 @@ class SearchFeed:
                             hosts[host] += 1
                     log.info("JSearch fields: %s", ", ".join(sample_keys[:55]))
                     log.info("JSearch application host counts: %s", dict(hosts.most_common(12)))
+                    for row in objects:
+                        options = row.get("apply_options")
+                        if not isinstance(options, list):
+                            continue
+                        for option in options:
+                            if not isinstance(option, dict) or option.get("is_direct") is not True:
+                                continue
+                            try:
+                                host = urlsplit(str(option.get("apply_link") or "")).hostname
+                            except ValueError:
+                                continue
+                            if host and re.fullmatch(r"[a-z0-9.-]{1,120}", host):
+                                direct_hosts[host] += 1
+                    log.info("JSearch alternative direct application host counts: %s", dict(direct_hosts.most_common(12)))
                     log.info("JSearch direct links reported: %s", sum(row.get("job_apply_is_direct") is True for row in objects))
                 entries.update((job["id"], job) for job in accepted)
             return list(entries.values())
@@ -232,11 +247,19 @@ class SearchFeed:
         title = row.get("job_title") or row.get("title")
         job_id = row.get("job_id") or row.get("id")
         url = row.get("job_apply_link") or row.get("apply_url") or row.get("link") or row.get("redirect_url")
+        if self.namespace == "jsearch":
+            choices = [url] if row.get("job_apply_is_direct") is True else []
+            options = row.get("apply_options")
+            if isinstance(options, list):
+                choices.extend(
+                    item.get("apply_link") for item in options
+                    if isinstance(item, dict) and item.get("is_direct") is True
+                )
+            url = next((link for link in choices if isinstance(link, str) and valid_url(link, self.hosts)), None)
         if (
             not isinstance(title, str) or not job_id or not isinstance(url, str)
             or not valid_url(url, self.hosts) or SENIOR.search(title)
             or not (early_career_level or EARLY_CAREER.search(title))
-            or (self.namespace == "jsearch" and row.get("job_apply_is_direct") is not True)
         ):
             return None
         company = row.get("employer_name") or row.get("company")

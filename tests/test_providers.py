@@ -90,3 +90,20 @@ def test_search_feed_logs_status_without_logging_secret(caplog):
     assert "subscription" in caplog.text
     assert "private-api-key" not in caplog.text
     assert "private provider response" not in caplog.text
+
+
+def test_jsearch_can_use_an_approved_direct_alternative():
+    from app.providers import SearchFeed
+
+    feed = SearchFeed("jsearch", "internships in India", "test", {"jobs.lever.co"})
+    job = {
+        "job_id": "alt", "job_title": "Data Intern", "employer_name": "Example",
+        "job_apply_link": "https://aggregator.example/listing", "job_country": "IN",
+        "apply_options": [
+            {"apply_link": "https://other.example/job", "is_direct": True},
+            {"apply_link": "https://jobs.lever.co/example/job", "is_direct": True},
+        ],
+    }
+    assert feed.normalize(job)["url"] == "https://jobs.lever.co/example/job"
+    job["apply_options"][1]["is_direct"] = False
+    assert feed.normalize(job) is None
