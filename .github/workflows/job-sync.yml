@@ -26,6 +26,7 @@ jobs:
       - name: Import authorized feeds
         working-directory: backend
         env:
+          JOBICY_ENABLED: ${{ vars.JOBICY_ENABLED || 'true' }}
           DATABASE_URL: ${{ secrets.JOB_SYNC_DATABASE_URL }}
           GREENHOUSE_BOARDS: ${{ vars.GREENHOUSE_BOARDS }}
           LEVER_BOARDS: ${{ vars.LEVER_BOARDS }}

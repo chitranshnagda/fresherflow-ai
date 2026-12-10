@@ -39,3 +39,20 @@ def test_search_feed_only_accepts_direct_approved_early_career_postings():
     assert not feed.snapshot
     assert feed.normalize({**row, "job_apply_is_direct": False}) is None
     assert feed.normalize({**row, "job_apply_link": "https://other.example.org/roles/1"}) is None
+
+
+def test_jobicy_preserves_attribution_link_and_original_title():
+    from app.providers import JobicyFeed
+
+    row = {
+        "id": 23, "jobTitle": "Software Engineer", "jobLevel": "Entry-Level",
+        "companyName": "Example Co", "jobGeo": "Worldwide",
+        "jobDescription": "Learn Python", "url": "https://jobicy.com/jobs/23-software-engineer",
+        "jobTypeSlugs": ["full-time"],
+    }
+    job = JobicyFeed().normalize(row)
+    assert job and job["title"] == row["jobTitle"]
+    assert job["source"] == "jobicy" and job["url"] == row["url"]
+    assert job["mode"] == "Remote"
+    assert JobicyFeed().normalize({**row, "jobLevel": "Senior"}) is None
+    assert JobicyFeed().normalize({**row, "url": "https://other.example/jobs/23"}) is None

@@ -129,6 +129,8 @@ def configured() -> list[Adapter]:
                 raise ValueError(f"Invalid {provider} board slug")
             if slug:
                 boards.append(Board(provider, slug))
+    if os.getenv("JOBICY_ENABLED", "").lower() == "true":
+        boards.append(JobicyFeed())
     return [*boards, *configured_search_feeds()]
 
 
@@ -174,13 +176,14 @@ class SearchFeed:
             raise ValueError("Unexpected search feed response")
         return [result for row in rows if isinstance(row, dict) and (result := self.normalize(row))]
 
-    def normalize(self, row: dict) -> dict | None:
+    def normalize(self, row: dict, *, early_career_level: bool = False) -> dict | None:
         title = row.get("job_title") or row.get("title")
         job_id = row.get("job_id") or row.get("id")
         url = row.get("job_apply_link") or row.get("apply_url") or row.get("link") or row.get("redirect_url")
         if (
             not isinstance(title, str) or not job_id or not isinstance(url, str)
-            or not valid_url(url, self.hosts) or not EARLY_CAREER.search(title) or SENIOR.search(title)
+            or not valid_url(url, self.hosts) or SENIOR.search(title)
+            or not (early_career_level or EARLY_CAREER.search(title))
             or (self.namespace == "jsearch" and row.get("job_apply_is_direct") is not True)
         ):
             return None
@@ -236,3 +239,64 @@ def configured_search_feeds() -> list[SearchFeed]:
                 raise ValueError("Invalid JOOBLE_API_KEY format")
             feeds.append(SearchFeed(name, query, key, hosts, app_id, country))
     return feeds
+
+
+@dataclass
+class JobicyFeed:
+    namespace: str = "jobicy"
+    snapshot: bool = False
+
+    def fetch(self, client: httpx.Client) -> list[dict]:
+        entries = {}
+        cursor = None
+        seen = set()
+        for _ in range(20):
+            params = {"count": "100", "level": "entry-level,junior"}
+            if cursor:
+                params["cursor"] = cursor
+            request = client.get("https://jobicy.com/api/jobs", params=params)
+            request.raise_for_status()
+            payload = request.json()
+            if payload.get("success") is False or not isinstance(payload.get("jobs"), list):
+                raise ValueError("Unexpected Jobicy response")
+            for item in payload["jobs"]:
+                if isinstance(item, dict) and (row := self.normalize(item)):
+                    entries[row["id"]] = row
+            cursor = payload.get("nextCursor")
+            if not cursor:
+                break
+            if not isinstance(cursor, str) or cursor in seen:
+                raise ValueError("Unexpected Jobicy pagination")
+            seen.add(cursor)
+        return list(entries.values())
+
+    def normalize(self, row: dict) -> dict | None:
+        title = row.get("jobTitle")
+        level = str(row.get("jobLevel") or "")
+        if not isinstance(title, str) or SENIOR.search(title):
+            return None
+        url = row.get("url")
+        if not isinstance(url, str) or not valid_url(url, {"jobicy.com"}) or not urlsplit(url).path.startswith("/jobs/"):
+            return None
+        feed = SearchFeed(self.namespace, "", "", {"jobicy.com"})
+        listing = feed.normalize({
+            "id": row.get("id"), "title": title,
+            "company": row.get("companyName"), "location": row.get("jobGeo"), "link": url,
+            "description": row.get("jobDescription"), "created": row.get("pubDate"), "job_is_remote": True,
+            "contract_time": "full-time" if "full-time" in (row.get("jobTypeSlugs") or []) else "",
+        }, early_career_level=bool(EARLY_CAREER.search(level)))
+        if listing is None:
+            return None
+        listing["eligibility"] = "Early-career title or provider level. Confirm requirements and eligible locations on Jobicy."
+        listing["deadline"] = None
+        expiry = row.get("expiryDate")
+        if expiry:
+            try:
+                date = datetime.fromisoformat(str(expiry).replace("Z", "+00:00"))
+                if date.tzinfo and date <= datetime.now(UTC):
+                    return None
+                if date.tzinfo:
+                    listing["deadline"] = date.astimezone(UTC).isoformat()
+            except ValueError:
+                pass
+        return listing
