@@ -93,3 +93,17 @@ test("guided interview questions rotate without a model provider", async ({ page
   await expect(page.getByText(/disagreement on a team/)).toBeVisible();
   await expect(page.getByLabel("Local camera preview")).toBeHidden();
 });
+
+test("dashboard section survives reload and follows browser history", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Saved jobs", exact: true }).click();
+  await expect(page).toHaveURL(/section=saved/);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Saved jobs", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Applications", exact: true }).click();
+  await expect(page).toHaveURL(/section=applications/);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Saved jobs", exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "Applications", exact: true })).toBeVisible();
+});

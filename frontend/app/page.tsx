@@ -14,12 +14,12 @@ import type { Job, Search, Workspace } from "../lib/workspace";
 
 type Section = "Discover jobs" | "Saved jobs" | "Applications" | "Career toolkit" | "Market insights" | "My profile";
 const navigation = [
-  { label: "Discover jobs", icon: Compass, hindi: "नौकरियाँ खोजें" },
-  { label: "Saved jobs", icon: Bookmark, hindi: "सहेजी गई नौकरियाँ" },
-  { label: "Applications", icon: Layers3, hindi: "आवेदन" },
-  { label: "Career toolkit", icon: Sparkles, hindi: "करियर टूलकिट" },
-  { label: "Market insights", icon: ChartNoAxesCombined, hindi: "बाज़ार के रुझान" },
-  { label: "My profile", icon: GraduationCap, hindi: "मेरी प्रोफ़ाइल" },
+  { label: "Discover jobs", slug: "jobs", icon: Compass, hindi: "नौकरियाँ खोजें" },
+  { label: "Saved jobs", slug: "saved", icon: Bookmark, hindi: "सहेजी गई नौकरियाँ" },
+  { label: "Applications", slug: "applications", icon: Layers3, hindi: "आवेदन" },
+  { label: "Career toolkit", slug: "career", icon: Sparkles, hindi: "करियर टूलकिट" },
+  { label: "Market insights", slug: "insights", icon: ChartNoAxesCombined, hindi: "बाज़ार के रुझान" },
+  { label: "My profile", slug: "profile", icon: GraduationCap, hindi: "मेरी प्रोफ़ाइल" },
 ] as const;
 const tabs = ["All opportunities", "Full-time", "Internships", "Remote"] as const;
 const stages = ["Preparing", "Applied", "Interview", "Offer", "Closed"];
@@ -40,6 +40,12 @@ function JobCard({ job, saved, onSave, onView }: { job: Job; saved: boolean; onS
   </article>;
 }
 
+function sectionFromUrl(): Section {
+  if (typeof window === "undefined") return "Discover jobs";
+  const slug = new URLSearchParams(window.location.search).get("section");
+  return navigation.find((item) => item.slug === slug)?.label ?? "Discover jobs";
+}
+
 const THEME_KEY = "fresherflow-theme";
 
 export default function Dashboard() {
@@ -47,7 +53,7 @@ export default function Dashboard() {
   const [workspace, setWorkspace] = useState<{ revision: number; data: Workspace }>();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [savedJobs, setSavedJobs] = useState<Job[]>([]);
-  const [section, setSection] = useState<Section>("Discover jobs");
+  const [section, setSection] = useState<Section>(sectionFromUrl);
   const [draft, setDraft] = useState<Search>(emptySearch);
   const [filters, setFilters] = useState<Search>(emptySearch);
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>("All opportunities");
@@ -87,6 +93,15 @@ export default function Dashboard() {
     });
     return () => listener.subscription.unsubscribe();
   }, []);
+  useEffect(() => {
+    function restoreSection() {
+      setSection(sectionFromUrl());
+      setMobileOpen(false);
+    }
+    window.addEventListener("popstate", restoreSection);
+    return () => window.removeEventListener("popstate", restoreSection);
+  }, []);
+
   useEffect(() => { document.documentElement.lang = hindi ? "hi" : "en"; }, [hindi]);
   useEffect(() => {
     if (!token) return;
@@ -135,7 +150,17 @@ export default function Dashboard() {
   }, [token, workspace, saving]);
 
   function go(next: Section) {
-    setSection(next); setMobileOpen(false); setSavedJobs([]);
+    const url = new URL(window.location.href);
+    if (next === "Discover jobs") {
+      url.searchParams.delete("section");
+    } else {
+      const item = navigation.find((item) => item.label === next);
+      if (item) url.searchParams.set("section", item.slug);
+    }
+    if (url.href !== window.location.href) window.history.pushState(null, "", url);
+    if (next !== section) setSavedJobs([]);
+    setSection(next);
+    setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   function apply(next: Search, byMeaning = false) { setLoading(true); setSemantic(byMeaning); setFilters({ ...next }); }
