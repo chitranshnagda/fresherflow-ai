@@ -40,6 +40,8 @@ function JobCard({ job, saved, onSave, onView }: { job: Job; saved: boolean; onS
   </article>;
 }
 
+const THEME_KEY = "fresherflow-theme";
+
 export default function Dashboard() {
   const [session, setSession] = useState<{ token: string; demo: boolean } | null | undefined>();
   const [workspace, setWorkspace] = useState<{ revision: number; data: Workspace }>();
@@ -58,7 +60,14 @@ export default function Dashboard() {
   const [semantic, setSemantic] = useState(false);
   const [compact, setCompact] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem(THEME_KEY) === "dark";
+    } catch {
+      return false;
+    }
+  });
   const [hindi, setHindi] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -135,6 +144,16 @@ export default function Dashboard() {
     const next = { ...draft, kind: value === "Full-time" ? "Full-time" : value === "Internships" ? "Internship" : "", mode: value === "Remote" ? "Remote" : "" };
     setDraft(next); apply(next);
   }
+  function toggleTheme() {
+    const next = !dark;
+    setDark(next);
+    try {
+      window.localStorage.setItem(THEME_KEY, next ? "dark" : "light");
+    } catch {
+      // The toggle still works when this browser blocks storage.
+    }
+  }
+
   function saveJob(job: Job) {
     if (data) void save({ ...data, saved: toggle(data.saved, job.id) }, data.saved.includes(job.id) ? "Job removed from saved" : "Job saved");
   }
@@ -180,7 +199,7 @@ export default function Dashboard() {
         </div>
         <div className="header-actions">
           <Button className="icon language" onClick={() => setHindi(!hindi)} aria-label={hindi ? "Switch to English" : "Switch to Hindi"}>{hindi ? "हि" : "EN"}</Button>
-          <Button className="icon" aria-label={dark ? "Use light mode" : "Use dark mode"} onClick={() => setDark(!dark)}>{dark ? <Sun size={18} /> : <Moon size={18} />}</Button>
+          <Button className="icon" aria-label={dark ? "Use light mode" : "Use dark mode"} onClick={toggleTheme}>{dark ? <Sun size={18} /> : <Moon size={18} />}</Button>
           <Button className="icon bell" aria-label="Email alerts" onClick={() => setNoticeOpen(true)}><Bell size={18} /></Button>
           <button className="avatar" aria-label="My profile" onClick={() => go("My profile")}>{initials(data?.profile.name || "Guest")}</button>
         </div>

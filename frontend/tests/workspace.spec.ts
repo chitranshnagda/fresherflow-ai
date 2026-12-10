@@ -51,6 +51,11 @@ test("mobile navigation and display controls", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Find your first role." })).toBeVisible();
   await page.getByRole("button", { name: "Use dark mode" }).click();
   await expect(page.locator(".shell")).toHaveClass(/dark/);
+  await page.reload();
+  await expect(page.locator(".shell")).toHaveClass(/dark/);
+  await page.getByRole("button", { name: "Use light mode" }).click();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Use dark mode" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole("button", { name: "Career toolkit", exact: true }).click();
