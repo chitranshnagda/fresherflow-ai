@@ -180,7 +180,7 @@ class SearchFeed:
             entries = {}
             for query in self.query.splitlines():
                 response = client.get(
-                    "https://jsearch.p.rapidapi.com/search",
+                    "https://jsearch.p.rapidapi.com/search-v2",
                     headers={"X-RapidAPI-Key": self.key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"},
                     params={"query": query, "country": self.country, "num_pages": 1},
                 )

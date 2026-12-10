@@ -79,7 +79,8 @@ def test_search_feed_logs_status_without_logging_secret(caplog):
 
     from app.providers import SearchFeed
 
-    def forbidden(_request):
+    def forbidden(request):
+        assert request.url.path == "/search-v2"
         return httpx.Response(403, text="private provider response")
 
     feed = SearchFeed("jsearch", "fresher", "private-api-key", {"careers.example.org"})
