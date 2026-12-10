@@ -1,6 +1,11 @@
 name: Import job listings
 on:
   workflow_dispatch:
+    inputs:
+      jsearch_only:
+        description: Run only the JSearch feed
+        type: boolean
+        default: false
   schedule:
     - cron: '23 */6 * * *'
 permissions:
@@ -26,6 +31,7 @@ jobs:
       - name: Import authorized feeds
         working-directory: backend
         env:
+          JOB_SYNC_SOURCE: ${{ inputs.jsearch_only && 'jsearch' || 'all' }}
           JOBICY_ENABLED: ${{ vars.JOBICY_ENABLED || 'true' }}
           JOBICY_GEO: ${{ vars.JOBICY_GEO || 'india' }}
           JSEARCH_QUERIES: ${{ vars.JSEARCH_QUERIES }}

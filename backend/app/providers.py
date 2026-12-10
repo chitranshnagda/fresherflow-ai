@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 import re
 from dataclasses import dataclass
@@ -14,6 +15,7 @@ from app.matching import SKILLS
 EARLY_CAREER = re.compile(r"\b(intern(?:ship)?|junior|fresher|graduate|entry[- ]level|trainee)\b", re.I)
 SENIOR = re.compile(r"\b(senior|principal|staff|lead|manager|director)\b", re.I)
 EXPERIENCED = re.compile(r"\b[2-9]\d?\s*\+?\s+years? (?:of )?(?:professional |industry |relevant )?experience\b", re.I)
+log = logging.getLogger(__name__)
 SLUG = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
 
 
@@ -121,6 +123,8 @@ class Board:
 
 
 def configured() -> list[Adapter]:
+    if os.getenv("JOB_SYNC_SOURCE") == "jsearch":
+        return [feed for feed in configured_search_feeds() if feed.namespace == "jsearch"]
     boards: list[Adapter] = []
     for provider in ("greenhouse", "lever"):
         slugs = os.getenv(f"{provider.upper()}_BOARDS", "").split(",")
@@ -148,8 +152,22 @@ class SearchFeed:
     def fetch(self, client: httpx.Client) -> list[dict]:
         try:
             return self.fetch_results(client)
-        except (httpx.HTTPError, KeyError, TypeError, ValueError):
-            raise httpx.RequestError(f"Search feed {self.namespace} failed") from None
+        except httpx.HTTPStatusError as error:
+            status = error.response.status_code
+            explanation = {
+                400: "Check provider search parameters.",
+                401: "Check the API key.",
+                403: "Check the API key and the provider subscription for that app.",
+                429: "Wait for the provider rate limit or quota to reset.",
+            }.get(status, "Check provider status and try again later.")
+            log.warning("%s returned HTTP %s. %s", self.namespace, status, explanation)
+            raise httpx.RequestError(f"Search feed {self.namespace} failed with HTTP {status}") from None
+        except httpx.RequestError:
+            log.warning("%s request failed before an HTTP response was available.", self.namespace)
+            raise httpx.RequestError(f"Search feed {self.namespace} could not be reached") from None
+        except (KeyError, TypeError, ValueError):
+            log.warning("%s returned an unexpected response format.", self.namespace)
+            raise httpx.RequestError(f"Search feed {self.namespace} returned an invalid response") from None
 
     def fetch_results(self, client: httpx.Client) -> list[dict]:
         if self.namespace == "adzuna":

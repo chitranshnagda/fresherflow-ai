@@ -71,3 +71,21 @@ def test_jsearch_india_labels_only_confirmed_country_and_keeps_remote():
     assert result and result["location"] == "Pune, Maharashtra, India"
     assert result["mode"] == "Remote"
     assert feed.normalize({**row, "job_country": "US"}) is None
+
+
+def test_search_feed_logs_status_without_logging_secret(caplog):
+    import httpx
+    import pytest
+
+    from app.providers import SearchFeed
+
+    def forbidden(_request):
+        return httpx.Response(403, text="private provider response")
+
+    feed = SearchFeed("jsearch", "fresher", "private-api-key", {"careers.example.org"})
+    with httpx.Client(transport=httpx.MockTransport(forbidden)) as client:
+        with pytest.raises(httpx.RequestError, match="HTTP 403"):
+            feed.fetch(client)
+    assert "subscription" in caplog.text
+    assert "private-api-key" not in caplog.text
+    assert "private provider response" not in caplog.text
