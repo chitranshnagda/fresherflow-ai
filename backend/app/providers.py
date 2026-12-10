@@ -183,14 +183,15 @@ class SearchFeed:
                     "https://jsearch.p.rapidapi.com/search-v2",
                     headers={"X-RapidAPI-Key": self.key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"},
                     params={"query": query, "country": self.country, "num_pages": 1},
+                    timeout=httpx.Timeout(30, connect=8),
                 )
                 response.raise_for_status()
                 payload = response.json()
                 rows = payload.get("data") if isinstance(payload, dict) else payload
                 if isinstance(rows, dict):
-                    rows = rows.get("jobs") or rows.get("results") or []
+                    rows = rows.get("jobs", rows.get("results"))
                 if not isinstance(rows, list) and isinstance(payload, dict):
-                    rows = payload.get("jobs") or payload.get("results")
+                    rows = payload.get("jobs", payload.get("results"))
                 if not isinstance(rows, list):
                     keys = sorted(key for key in payload if re.fullmatch(r"[A-Za-z_]{1,32}", key)) if isinstance(payload, dict) else []
                     log.warning("JSearch response shape: %s, fields: %s", type(payload).__name__, ", ".join(keys[:12]))
