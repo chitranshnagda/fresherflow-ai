@@ -190,7 +190,6 @@ class SearchFeed:
                     "limit": 100,
                     "offset": 0,
                     "description_format": "text",
-                    "date_posted_gte": (datetime.now(UTC) - timedelta(days=7)).isoformat(timespec="seconds"),
                 },
                 timeout=httpx.Timeout(30, connect=8),
             )
