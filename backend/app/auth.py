@@ -10,6 +10,10 @@ from urllib.parse import urlsplit
 import jwt
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.db import engine
 
 from app.db import DEMO
 
@@ -49,10 +53,13 @@ def claims_for(credentials: HTTPAuthorizationCredentials | None = Depends(bearer
         ):
             raise ValueError("Invalid user claims")
         methods = {entry.get("method") for entry in claims.get("amr", []) if isinstance(entry, dict)}
-        if claims.get("aal") != "aal2" or "oauth" not in methods or methods.isdisjoint({"totp", "mfa/totp"}) or (
-            "google" not in claims.get("app_metadata", {}).get("providers", [])
-        ):
-            raise HTTPException(403, "Sign in with Google and verify your authenticator code")
+        if "oauth" not in methods or "google" not in claims.get("app_metadata", {}).get("providers", []):
+            raise HTTPException(403, "Sign in with Google")
+        if claims.get("aal") == "aal2" and not methods.isdisjoint({"totp", "mfa/totp"}):
+            return claims
+        existing = is_existing_account(claims["sub"])
+        if not existing:
+            raise HTTPException(403, "Set up or verify your authenticator code")
         return claims
     except (jwt.PyJWTError, ValueError, TypeError) as exc:
         raise HTTPException(401, "Invalid session") from exc
@@ -82,3 +89,10 @@ def verified_email(claims: dict) -> str:
     ):
         raise HTTPException(422, "Sign in with a verified email account")
     return email
+
+
+def is_existing_account(subject: str) -> bool:
+    with Session(engine) as db:
+        return bool(db.scalar(text(
+            "SELECT created_at < :cutoff FROM auth.users WHERE id = CAST(:subject AS uuid)"
+        ), {"cutoff": "2026-12-11T09:53:13+00:00", "subject": subject}))

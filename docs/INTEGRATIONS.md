@@ -84,3 +84,5 @@ For this repository's Actions importer, JSearch may fall back to a known third-p
 ### Production login
 
 Enable Google under Authentication → Sign In / Providers and enable TOTP enrollment and verification under Authentication → Multi-Factor. Disable the Email sign-in provider and any other OAuth providers for this Google-only deployment. Users enroll an authenticator on their first Google login and verify its current code on subsequent logins. Email alerts are independent of sign-in.
+
+Accounts created in Supabase Auth before 2026-12-11 09:53:13 UTC can enter with Google alone. Accounts created at or after that cutoff must complete TOTP verification. The backend checks the creation time in `auth.users` on each session request. The database role used by the backend needs SELECT access to `auth.users`. If the Auth schema cannot be read, login fails closed.

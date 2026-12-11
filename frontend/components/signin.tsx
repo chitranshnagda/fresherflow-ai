@@ -22,7 +22,7 @@ export function SignIn() {
   const [message, setMessage] = useState("");
   return <main className="signin"><section className="panel sign-card">
     <div className="brand-mark"><Sprout size={23} /></div><h1>Start your career journey.</h1>
-    <p>Sign in with Google, then verify with your authenticator app.</p>
+    <p>Continue with your Google account.</p>
     <Button className="primary" disabled={!auth} onClick={async () => {
       const { error } = await auth!.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
       if (error) setMessage(error.message);

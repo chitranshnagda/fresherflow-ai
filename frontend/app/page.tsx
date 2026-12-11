@@ -6,7 +6,7 @@ import {
   Plus, Search as SearchIcon, SlidersHorizontal, Sparkles, Sprout, Sun, Target, X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { auth, SignIn, loginStage, Authenticator } from "../components/signin";
+import { auth, SignIn, Authenticator } from "../components/signin";
 import { Button, Modal } from "../components/ui";
 import { Career, EmailAlerts, Insights, MessageAlerts, ProfileForm } from "../components/tools";
 import { api, download, emptySearch, initials, toggle } from "../lib/workspace";
@@ -49,7 +49,8 @@ function sectionFromUrl(): Section {
 const THEME_KEY = "fresherflow-theme";
 
 export default function Dashboard() {
-  const [session, setSession] = useState<{ token: string; demo: boolean; stage?: "google" | "authenticator" | "ready"; userId?: string } | null | undefined>();
+  const [session, setSession] = useState<{ token: string; demo: boolean; stage?: "checking" | "authenticator" | "ready" | "error"; userId?: string } | null | undefined>();
+  const [loginError, setLoginError] = useState("");
   const [workspace, setWorkspace] = useState<{ revision: number; data: Workspace }>();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [savedJobs, setSavedJobs] = useState<Job[]>([]);
@@ -91,10 +92,21 @@ export default function Dashboard() {
         .then(setSession).catch(() => setSession(null));
       return;
     }
+    let current = true;
     const { data: listener } = auth.auth.onAuthStateChange((_event, value) => {
-      setSession(value ? { token: value.access_token, demo: false, stage: loginStage(value.access_token), userId: value.user.id } : null);
+      if (!value) { setSession(null); return; }
+      const token = value.access_token;
+      setSession({ token, demo: false, stage: "checking", userId: value.user.id });
+      fetch("/api/v1/workspace", { headers: { Authorization: `Bearer ${token}` } }).then(response => {
+        if (!current) return;
+        if (response.ok) setSession({ token, demo: false, stage: "ready", userId: value.user.id });
+        else if (response.status === 403) setSession({ token, demo: false, stage: "authenticator", userId: value.user.id });
+        else { setLoginError("Could not check your account. Try refreshing the page."); setSession({ token, demo: false, stage: "error", userId: value.user.id }); }
+      }).catch(() => {
+        if (current) { setLoginError("Could not check your account. Try refreshing the page."); setSession({ token, demo: false, stage: "error", userId: value.user.id }); }
+      });
     });
-    return () => listener.subscription.unsubscribe();
+    return () => { current = false; listener.subscription.unsubscribe(); };
   }, []);
   useEffect(() => {
     function restoreSection() {
@@ -200,7 +212,7 @@ export default function Dashboard() {
   }
   const ranked = sort === "newest" ? [...jobs].sort((a, b) => (b.posted ?? "").localeCompare(a.posted ?? "")) : jobs;
 
-  if (session === null || session?.stage === "google") return <SignIn />;
+  if (session === null || session?.stage === "error") return session?.stage === "error" ? <main className="signin"><section className="panel sign-card"><p role="alert">{loginError}</p><Button onClick={() => window.location.reload()}>Try again</Button></section></main> : <SignIn />;
   if (session?.stage === "authenticator") return <Authenticator key={session.userId} />;
   if (!session) return <div className="boot"><div className="brand-mark"><Sprout size={25} /></div><span>Loading FresherFlow</span></div>;
 

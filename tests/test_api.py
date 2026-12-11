@@ -127,6 +127,7 @@ def test_signed_auth_checks_audience_issuer_and_expiry(client, monkeypatch):
     private = ec.generate_private_key(ec.SECP256R1())
     issuer = "https://auth.example.invalid/auth/v1"
     monkeypatch.setenv("SUPABASE_URL", "https://auth.example.invalid")
+    monkeypatch.setattr(auth, "is_existing_account", lambda _: False)
     monkeypatch.setattr(auth, "keys", lambda _: SimpleNamespace(
         get_signing_key_from_jwt=lambda _: SimpleNamespace(key=private.public_key()),
     ))
@@ -145,6 +146,9 @@ def test_signed_auth_checks_audience_issuer_and_expiry(client, monkeypatch):
 
     assert get().status_code == 200
     assert get(aal="aal1").status_code == 403
+    monkeypatch.setattr(auth, "is_existing_account", lambda _: True)
+    assert get(aal="aal1").status_code == 200
+    monkeypatch.setattr(auth, "is_existing_account", lambda _: False)
     assert get(amr=[{"method": "otp"}, {"method": "mfa/totp"}]).status_code == 403
     assert get(aud="other").status_code == 401
     assert get(iss="https://other.example.invalid").status_code == 401
