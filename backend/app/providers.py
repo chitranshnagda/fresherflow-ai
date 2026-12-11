@@ -178,6 +178,34 @@ class SearchFeed:
                 params={"app_id": self.app_id, "app_key": self.key, "what": self.query, "results_per_page": 50},
             )
             result_key = "results"
+        elif self.namespace == "linkedin_job_api":
+            response = client.get(
+                "https://linkedin-job-search-api.p.rapidapi.com/active-jb",
+                headers={
+                    "X-RapidAPI-Key": self.key,
+                    "X-RapidAPI-Host": "linkedin-job-search-api.p.rapidapi.com",
+                },
+                params={
+                    "location": "India",
+                    "limit": 100,
+                    "offset": 0,
+                    "description_format": "text",
+                    "date_posted_gte": (datetime.now(UTC) - timedelta(days=7)).isoformat(timespec="seconds"),
+                },
+                timeout=httpx.Timeout(30, connect=8),
+            )
+            response.raise_for_status()
+            payload = response.json()
+            rows = payload if isinstance(payload, list) else payload.get("data", payload.get("jobs", []))
+            if not isinstance(rows, list):
+                raise ValueError("Unexpected LinkedIn search response")
+            accepted = [job for row in rows if isinstance(row, dict) and (job := self.normalize(row))]
+            log.info("LinkedIn API returned %s rows; %s passed import rules.", len(rows), len(accepted))
+            if rows and not accepted and isinstance(rows[0], dict):
+                log.info("LinkedIn API fields: %s", ", ".join(
+                    key for key in sorted(rows[0]) if re.fullmatch(r"[A-Za-z_]{1,40}", key)
+                ))
+            return accepted
         elif self.namespace == "jsearch":
             entries = {}
             for query in self.query.splitlines():
@@ -246,9 +274,15 @@ class SearchFeed:
 
     def normalize(self, row: dict, *, early_career_level: bool = False) -> dict | None:
         title = row.get("job_title") or row.get("title")
-        job_id = row.get("job_id") or row.get("id")
+        job_id = row.get("job_id") or row.get("id") or row.get("linkedin_id")
         url = row.get("job_apply_link") or row.get("apply_url") or row.get("link") or row.get("redirect_url")
+        if self.namespace == "linkedin_job_api":
+            url = url or row.get("url") or row.get("job_url")
+            job_id = job_id or url
+
         third_party = False
+        if self.namespace == "linkedin_job_api":
+            third_party = True
         if self.namespace == "jsearch":
             primary = url
             choices = [url] if row.get("job_apply_is_direct") is True else []
@@ -267,12 +301,14 @@ class SearchFeed:
             or not (early_career_level or EARLY_CAREER.search(title))
         ):
             return None
-        company = row.get("employer_name") or row.get("company")
+        company = row.get("employer_name") or row.get("company") or row.get("company_name")
         if isinstance(company, dict):
             company = company.get("display_name")
         if not isinstance(company, str) or not company.strip():
             return None
-        location = row.get("job_location") or row.get("location")
+        location = row.get("job_location") or row.get("location") or row.get("job_location_name")
+        if self.namespace == "linkedin_job_api" and not re.search(r"\bindia\b", str(location or ""), re.I):
+            return None
         if isinstance(location, dict):
             location = location.get("display_name")
         if self.namespace == "jsearch":
@@ -294,15 +330,21 @@ class SearchFeed:
         if kind == "Unspecified" and str(row.get("job_employment_type") or row.get("contract_time")).lower() in {"fulltime", "full_time", "full-time"}:
             kind = "Full-time"
         now = datetime.now(UTC)
-        posted = row.get("job_posted_at_datetime_utc") or row.get("created")
+        posted = row.get("job_posted_at_datetime_utc") or row.get("date_posted") or row.get("posted_at") or row.get("created")
+        if self.namespace == "linkedin_job_api" and not posted:
+            return None
         try:
             posted = datetime.fromisoformat(str(posted).replace("Z", "+00:00"))
             posted = posted.astimezone(UTC).isoformat() if posted.tzinfo else None
         except ValueError:
             posted = None
+        if self.namespace == "linkedin_job_api" and (
+            not posted or datetime.fromisoformat(posted) < now - timedelta(days=7)
+        ):
+            return None
         return {
             "id": hashlib.sha256(f"{self.namespace}:{job_id}".encode()).hexdigest(),
-            "source": "jsearch:job-board" if third_party else self.namespace,
+            "source": f"{self.namespace}:job-board" if third_party else self.namespace,
             "title": title[:240], "company": company[:160],
             "location": str(location or "Unspecified")[:200], "kind": kind,
             "mode": "Remote" if row.get("job_is_remote") is True else "Unspecified",
@@ -322,7 +364,8 @@ def configured_search_feeds() -> list[SearchFeed]:
         "www.shine.com", "in.linkedin.com", "www.linkedin.com", "unstop.com",
         "www.glassdoor.co.in", "www.simplyhired.co.in",
     }) if os.getenv("JSEARCH_ALLOW_JOB_BOARDS", "").lower() == "true" else frozenset()
-    if not hosts and not board_hosts:
+    linkedin_key = os.getenv("LINKEDIN_JOB_API_KEY", "").strip()
+    if not hosts and not board_hosts and not linkedin_key:
         return []
     country = os.getenv("AGGREGATOR_COUNTRY", "in").lower()
     if not re.fullmatch(r"[a-z]{2}", country):
@@ -345,6 +388,11 @@ def configured_search_feeds() -> list[SearchFeed]:
             if name == "jooble" and not re.fullmatch(r"[A-Za-z0-9_-]+", key):
                 raise ValueError("Invalid JOOBLE_API_KEY format")
             feeds.append(SearchFeed(name, source_query, key, hosts, app_id, country, board_hosts=allowed_boards))
+    if linkedin_key:
+        feeds.append(SearchFeed(
+            "linkedin_job_api", "", linkedin_key, hosts, country=country,
+            board_hosts=frozenset({"www.linkedin.com", "in.linkedin.com", "linkedin.com"}),
+        ))
     return feeds
 
 

@@ -43,6 +43,7 @@ jobs:
           AGGREGATOR_OFFICIAL_HOSTS: ${{ vars.AGGREGATOR_OFFICIAL_HOSTS }}
           JSEARCH_ALLOW_JOB_BOARDS: ${{ vars.JSEARCH_ALLOW_JOB_BOARDS || 'true' }}
           JSEARCH_API_KEY: ${{ secrets.JSEARCH_API_KEY }}
+          LINKEDIN_JOB_API_KEY: ${{ secrets.LINKEDIN_JOB_API_KEY }}
           ADZUNA_APP_ID: ${{ vars.ADZUNA_APP_ID }}
           ADZUNA_API_KEY: ${{ secrets.ADZUNA_API_KEY }}
           JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
