@@ -37,19 +37,24 @@ export function Authenticator() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  async function submit() {
+  async function submit(checkReset = false) {
     if (!auth || busy) return;
     setBusy(true);
     setMessage("");
     try {
       const mfa = auth.auth.mfa;
-      if (!factor) {
+      if (!factor || checkReset) {
         const factors = await mfa.listFactors();
         if (factors.error) throw factors.error;
         const existing = factors.data.totp[0];
-        if (existing) { setFactor(existing.id); return; }
+        if (existing) {
+          setFactor(existing.id);
+          if (checkReset) setMessage("Your previous authenticator is still linked. Ask the workspace administrator to reset it after verifying your identity.");
+          return;
+        }
         const enrolled = await mfa.enroll({ factorType: "totp", issuer: "FresherFlow" });
         if (enrolled.error) throw enrolled.error;
+        setCode("");
         setSetup(enrolled.data.totp);
         setFactor(enrolled.data.id);
       } else {
@@ -71,6 +76,12 @@ export function Authenticator() {
       <Button className="primary" disabled={busy}>{factor ? "Verify code" : "Continue with authenticator"}</Button>
       <Button type="button" disabled={busy} onClick={() => auth?.auth.signOut()}>Sign out</Button>
     </form>
+    {!setup && <details>
+      <summary>Add my authenticator again</summary>
+      <p>If you saved your setup key, enter it in your authenticator app and use the new code. If you lost the key, ask the workspace administrator to verify your identity and reset your authenticator.</p>
+      <p>After the reset, select the button below to get a new QR code.</p>
+      <Button type="button" disabled={busy} onClick={() => void submit(true)}>Check reset and add authenticator</Button>
+    </details>}
     {message && <p role="alert">{message}</p>}
   </section></main>;
 }
