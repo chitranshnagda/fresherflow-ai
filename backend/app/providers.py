@@ -194,7 +194,7 @@ class SearchFeed:
                     "X-RapidAPI-Host": "linkedin-job-search-api.p.rapidapi.com",
                 },
                 params={
-                    "time_frame": "1w",
+                    "time_frame": "7d",
                     "location": "India",
                     "limit": 100,
                     "offset": 0,
