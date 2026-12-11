@@ -49,7 +49,7 @@ export function Authenticator() {
         const existing = factors.data.totp[0];
         if (existing) {
           setFactor(existing.id);
-          if (checkReset) setMessage("Your previous authenticator is still linked. Ask the workspace administrator to reset it after verifying your identity.");
+          if (checkReset) setMessage("Your old authenticator is still linked. If you saved its setup key, enter it in your authenticator app. Otherwise, ask your workspace administrator to verify your identity and reset the old factor. Then select Add authenticator again for a new QR code.");
           return;
         }
         const enrolled = await mfa.enroll({ factorType: "totp", issuer: "FresherFlow" });
@@ -74,14 +74,9 @@ export function Authenticator() {
     <form onSubmit={event => { event.preventDefault(); void submit(); }}>
       {factor && <label>Six-digit authenticator code<input autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={event => setCode(event.target.value)} required /></label>}
       <Button className="primary" disabled={busy}>{factor ? "Verify code" : "Continue with authenticator"}</Button>
+      {!setup && <Button type="button" disabled={busy} onClick={() => void submit(true)}>Add authenticator again</Button>}
       <Button type="button" disabled={busy} onClick={() => auth?.auth.signOut()}>Sign out</Button>
     </form>
-    {!setup && <details>
-      <summary>Add my authenticator again</summary>
-      <p>If you saved your setup key, enter it in your authenticator app and use the new code. If you lost the key, ask the workspace administrator to verify your identity and reset your authenticator.</p>
-      <p>After the reset, select the button below to get a new QR code.</p>
-      <Button type="button" disabled={busy} onClick={() => void submit(true)}>Check reset and add authenticator</Button>
-    </details>}
     {message && <p role="alert">{message}</p>}
   </section></main>;
 }
