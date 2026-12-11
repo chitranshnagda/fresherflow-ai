@@ -285,6 +285,7 @@ export default function Dashboard() {
           </section>
         </> : <>
           <div className="inner-heading"><h1>{hindi ? navigation.find((item) => item.label === section)?.hindi : section}</h1></div>
+          {section === "My profile" && !session.demo && <Authenticator backup />}
           {!data ? <div className="panel empty">{workspaceFailed
             ? <><p role="alert">Could not load your workspace.</p><Button onClick={retryLoad}>Try again</Button></>
             : <p>Loading workspace…</p>}</div> : <>
