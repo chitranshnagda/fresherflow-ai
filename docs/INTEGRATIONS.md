@@ -2,19 +2,7 @@
 
 ## Supabase
 
-Use the project HTTPS URL for both backend and frontend. The frontend receives only the publishable key. Enable Google OAuth and email confirmation, and set verification-code expiration and resend rate limits. Use asymmetric JWT signing. Set trusted `app_metadata.role` to `admin` for authorized operators and require a session with MFA.
-
-### Email sign-in codes
-
-In the Supabase dashboard, go to **Authentication → Emails** and edit both **Confirm signup** (first-time users) and **Magic Link** (returning users). Use this body in both templates and save each one.
-
-```html
-<h2>Your FresherFlow sign-in code</h2>
-<p>Enter this one-time code on the FresherFlow sign-in page.</p>
-<p><strong>{{ .Token }}</strong></p>
-```
-
-Use the app's **Send email code** button to request a fresh email, then enter the code and choose **Verify code**. Test with a new and a returning address. Configure custom SMTP in Supabase when sending codes to users outside the project team.
+Use the project HTTPS URL for both backend and frontend. The frontend receives only the publishable key. Enable Google OAuth and TOTP enrollment and verification. Use asymmetric JWT signing. Set trusted `app_metadata.role` to `admin` for authorized operators and require a session with MFA.
 
 
 ## Job providers
@@ -92,3 +80,7 @@ The GitHub Actions import includes Jobicy by default, so the first run needs onl
 - JSearch defaults to three India searches for fresher roles, graduate trainee positions, and internships if no shared query is set. To override this, set the variable `JSEARCH_QUERIES` to up to six searches, one per line. Each search requests one result page and can consume API quota. India stays in the saved location when the provider explicitly confirms the country.
 
 For this repository's Actions importer, JSearch may fall back to a known third-party job board when no approved direct link is supplied. These cards are labeled **Third-party job board** and open the listing on that board. Set `JSEARCH_ALLOW_JOB_BOARDS=false` to restore direct-link-only imports.
+
+### Production login
+
+Enable Google under Authentication → Sign In / Providers and enable TOTP enrollment and verification under Authentication → Multi-Factor. Disable the Email sign-in provider and any other OAuth providers for this Google-only deployment. Users enroll an authenticator on their first Google login and verify its current code on subsequent logins. Email alerts are independent of sign-in.

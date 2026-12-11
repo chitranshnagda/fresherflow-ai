@@ -48,6 +48,11 @@ def claims_for(credentials: HTTPAuthorizationCredentials | None = Depends(bearer
             r"[a-fA-F0-9-]{36}", claims["sub"],
         ):
             raise ValueError("Invalid user claims")
+        methods = {entry.get("method") for entry in claims.get("amr", []) if isinstance(entry, dict)}
+        if claims.get("aal") != "aal2" or "oauth" not in methods or methods.isdisjoint({"totp", "mfa/totp"}) or (
+            "google" not in claims.get("app_metadata", {}).get("providers", [])
+        ):
+            raise HTTPException(403, "Sign in with Google and verify your authenticator code")
         return claims
     except (jwt.PyJWTError, ValueError, TypeError) as exc:
         raise HTTPException(401, "Invalid session") from exc

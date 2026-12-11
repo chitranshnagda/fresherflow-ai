@@ -134,6 +134,8 @@ def test_signed_auth_checks_audience_issuer_and_expiry(client, monkeypatch):
     claims = {
         "sub": "12345678-90ab-4def-a987-123456789abc",
         "role": "authenticated", "iss": issuer, "aud": "authenticated",
+        "aal": "aal2", "amr": [{"method": "oauth"}, {"method": "mfa/totp"}],
+        "app_metadata": {"providers": ["google"]},
         "exp": now + timedelta(minutes=1),
     }
 
@@ -142,6 +144,8 @@ def test_signed_auth_checks_audience_issuer_and_expiry(client, monkeypatch):
         return client.get("/api/v1/workspace", headers={"Authorization": f"Bearer {token}"})
 
     assert get().status_code == 200
+    assert get(aal="aal1").status_code == 403
+    assert get(amr=[{"method": "otp"}, {"method": "mfa/totp"}]).status_code == 403
     assert get(aud="other").status_code == 401
     assert get(iss="https://other.example.invalid").status_code == 401
     assert get(exp=now - timedelta(seconds=1)).status_code == 401

@@ -6,7 +6,7 @@ import {
   Plus, Search as SearchIcon, SlidersHorizontal, Sparkles, Sprout, Sun, Target, X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { auth, SignIn } from "../components/signin";
+import { auth, SignIn, loginStage, Authenticator } from "../components/signin";
 import { Button, Modal } from "../components/ui";
 import { Career, EmailAlerts, Insights, MessageAlerts, ProfileForm } from "../components/tools";
 import { api, download, emptySearch, initials, toggle } from "../lib/workspace";
@@ -49,7 +49,7 @@ function sectionFromUrl(): Section {
 const THEME_KEY = "fresherflow-theme";
 
 export default function Dashboard() {
-  const [session, setSession] = useState<{ token: string; demo: boolean } | null | undefined>();
+  const [session, setSession] = useState<{ token: string; demo: boolean; stage?: "google" | "authenticator" | "ready"; userId?: string } | null | undefined>();
   const [workspace, setWorkspace] = useState<{ revision: number; data: Workspace }>();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [savedJobs, setSavedJobs] = useState<Job[]>([]);
@@ -82,7 +82,7 @@ export default function Dashboard() {
   const [saving, setSaving] = useState(false);
   const [sort, setSort] = useState("match");
   const [message, setMessage] = useState("");
-  const token = session?.token;
+  const token = session?.demo || session?.stage === "ready" ? session.token : undefined;
   const data = workspace?.data;
 
   useEffect(() => {
@@ -92,7 +92,7 @@ export default function Dashboard() {
       return;
     }
     const { data: listener } = auth.auth.onAuthStateChange((_event, value) => {
-      setSession(value ? { token: value.access_token, demo: false } : null);
+      setSession(value ? { token: value.access_token, demo: false, stage: loginStage(value.access_token), userId: value.user.id } : null);
     });
     return () => listener.subscription.unsubscribe();
   }, []);
@@ -200,7 +200,8 @@ export default function Dashboard() {
   }
   const ranked = sort === "newest" ? [...jobs].sort((a, b) => (b.posted ?? "").localeCompare(a.posted ?? "")) : jobs;
 
-  if (session === null) return <SignIn />;
+  if (session === null || session?.stage === "google") return <SignIn />;
+  if (session?.stage === "authenticator") return <Authenticator key={session.userId} />;
   if (!session) return <div className="boot"><div className="brand-mark"><Sprout size={25} /></div><span>Loading FresherFlow</span></div>;
 
   return <div className={`shell ${dark ? "dark" : ""} ${compact ? "compact" : ""}`}>

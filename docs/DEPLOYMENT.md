@@ -13,7 +13,7 @@ Compose exposes Next.js on loopback and keeps PostgreSQL, Redis and the API on t
 
 The repository includes a Render Blueprint and Vercel Next.js configuration. The Blueprint declares paid starter instances. Review the plan and authorize any billing in Render before creating services. A connected Git repository is required.
 
-1. Create or choose your Supabase project. Enable a supported asymmetric signing key, configure the email OTP template to include the token, and set Google OAuth and redirect URLs if you want Google sign-in.
+1. Create or choose your Supabase project. Enable a supported asymmetric signing key, configure Google OAuth and redirect URLs, enable TOTP enrollment and verification, and disable email sign-in.
 2. Deploy the root `render.yaml`. Supply a migration-capable PostgreSQL `DATABASE_URL` on API and worker. The API runs migrations before deployment. Use environment groups or the service settings for the optional worker and API values documented in `.env.example`.
 3. Import the same repository into Vercel using `frontend` as the root. Set `BACKEND_URL` to the HTTPS Render API origin, plus `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Keep all other keys on Render.
 4. For Google AI Studio, set `AI_PROVIDER=gemini`, a model enabled for your project, and `AI_API_KEY` in Render. Configure Resend with a verified sender. See the integration guide for consent, webhook, and feed settings.
