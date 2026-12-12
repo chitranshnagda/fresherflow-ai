@@ -213,6 +213,15 @@ class SearchFeed:
                 log.info("LinkedIn API fields: %s", ", ".join(
                     key for key in sorted(rows[0]) if re.fullmatch(r"[A-Za-z_]{1,40}", key)
                 ))
+                log.info("LinkedIn API screening counts: %s", dict(Counter(
+                    key for row in rows if isinstance(row, dict) for key, passed in {
+                        "early_title": bool(EARLY_CAREER.search(str(row.get("title") or ""))),
+                        "organization": bool(row.get("organization")),
+                        "india_country": bool(re.search(r"\b(?:india|in)\b", str(row.get("countries_derived") or ""), re.I)),
+                        "india_location": bool(re.search(r"\bindia\b", str(row.get("locations") or row.get("locations_normalized") or ""), re.I)),
+                        "posted_date": bool(row.get("date_posted")),
+                    }.items() if passed
+                )))
                 log.info("LinkedIn API URL hosts: %s", dict(Counter(
                     urlsplit(str(row.get("url") or "")).hostname
                     for row in rows if isinstance(row, dict) and isinstance(row.get("url"), str)
