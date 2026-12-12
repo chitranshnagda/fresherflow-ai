@@ -68,6 +68,7 @@ def send_message_alerts():
         keys = db.execute(select(MessageSubscription.subject, MessageSubscription.channel).where(
             MessageSubscription.destination.is_not(None),
         )).all()
+    summary = {"linked": 0, "due": 0, "matched": 0, "sent": 0, "failed": 0}
     with httpx.Client(timeout=12) as client:
         for subject, channel in keys:
             if channel == "telegram":
@@ -75,17 +76,23 @@ def send_message_alerts():
                     continue
             elif not enabled(channel):
                 continue
+            summary["linked"] += 1
             with Session(engine) as db, db.begin():
                 subscription = db.get(MessageSubscription, (subject, channel), with_for_update=True)
                 if not subscription or not subscription.destination:
                     continue
                 if now < datetime.fromisoformat(subscription.since) + INTERVAL["daily"]:
                     continue
+                summary["due"] += 1
                 jobs = matching_jobs(db, subject, subscription.since, now)
                 if jobs:
+                    summary["matched"] += 1
                     try:
                         deliver_message(client, subscription, jobs)
                     except (httpx.HTTPError, ValueError, KeyError):
+                        summary["failed"] += 1
                         log.warning("A digest was not accepted by %s", channel)
                         continue
+                    summary["sent"] += 1
                 subscription.since = now.isoformat()
+    return summary

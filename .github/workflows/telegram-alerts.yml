@@ -41,6 +41,6 @@ jobs:
               raise SystemExit("Configure GitHub Actions Telegram delivery settings: " + ", ".join(missing))
 
           from app.alerts import send_message_alerts
-          send_message_alerts()
-          print("Telegram alert check completed.")
+          summary = send_message_alerts()
+          print("Telegram alert check completed: " + ", ".join(f"{key}={value}" for key, value in summary.items()))
           PY
