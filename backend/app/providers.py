@@ -165,12 +165,12 @@ class SearchFeed:
                 403: "Check the API key and the provider subscription for that app.",
                 429: "Wait for the provider rate limit or quota to reset.",
             }.get(status, "Check provider status and try again later.")
-            if self.namespace == "linkedin_job_api":
+            if self.namespace in {"linkedin_job_api", "indeed46"}:
                 try:
                     detail = error.response.json()
                     detail = detail.get("message", detail.get("detail", detail.get("error", ""))) if isinstance(detail, dict) else ""
                     if isinstance(detail, str):
-                        log.warning("LinkedIn API error: %s", detail.replace(self.key, "[redacted]")[:300])
+                        log.warning("%s provider error: %s", self.namespace, detail.replace(self.key, "[redacted]")[:300])
                 except ValueError:
                     pass
             log.warning("%s returned HTTP %s. %s", self.namespace, status, explanation)
