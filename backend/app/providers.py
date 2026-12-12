@@ -213,6 +213,10 @@ class SearchFeed:
                 log.info("LinkedIn API fields: %s", ", ".join(
                     key for key in sorted(rows[0]) if re.fullmatch(r"[A-Za-z_]{1,40}", key)
                 ))
+                log.info("LinkedIn API URL hosts: %s", dict(Counter(
+                    urlsplit(str(row.get("url") or "")).hostname
+                    for row in rows if isinstance(row, dict) and isinstance(row.get("url"), str)
+                ).most_common(8)))
             return accepted
         elif self.namespace == "jsearch":
             entries = {}
@@ -309,14 +313,21 @@ class SearchFeed:
             or not (early_career_level or EARLY_CAREER.search(title))
         ):
             return None
-        company = row.get("employer_name") or row.get("company") or row.get("company_name")
+        company = row.get("employer_name") or row.get("company") or row.get("company_name") or row.get("organization")
         if isinstance(company, dict):
             company = company.get("display_name")
         if not isinstance(company, str) or not company.strip():
             return None
         location = row.get("job_location") or row.get("location") or row.get("job_location_name")
-        if self.namespace == "linkedin_job_api" and not re.search(r"\bindia\b", str(location or ""), re.I):
-            return None
+        if self.namespace == "linkedin_job_api":
+            location = row.get("locations_normalized") or row.get("locations") or location
+            if isinstance(location, list):
+                location = ", ".join(str(part) for part in location if isinstance(part, str))
+            countries = row.get("countries_derived") or []
+            if not re.search(r"\bindia\b", str(location or ""), re.I) and "India" not in countries:
+                return None
+            if "India" in countries and not re.search(r"\bindia\b", str(location or ""), re.I):
+                location = f"{location}, India" if location else "India"
         if isinstance(location, dict):
             location = location.get("display_name")
         if self.namespace == "jsearch":
@@ -331,7 +342,7 @@ class SearchFeed:
             if self.country == "in" and country.lower() in {"in", "india"}:
                 if not re.search(r"\bindia\b", str(location or ""), re.I):
                     location = f"{location}, India" if location else "India"
-        description = normalize_text(str(row.get("job_description") or row.get("description") or row.get("snippet") or ""))
+        description = normalize_text(str(row.get("job_description") or row.get("description") or row.get("description_text") or row.get("snippet") or ""))
         if EXPERIENCED.search(description):
             return None
         kind = "Internship" if re.search(r"\bintern(?:ship)?\b", title, re.I) else "Unspecified"
