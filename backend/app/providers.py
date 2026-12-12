@@ -198,7 +198,7 @@ class SearchFeed:
                     "X-RapidAPI-Key": self.key,
                     "X-RapidAPI-Host": "indeed46.p.rapidapi.com",
                 },
-                params={"start": 7, "end": 0, "country": "IN", "sort": -1, "page_size": 27},
+                params={"start": 1, "end": 7, "country": "IN", "sort": -1, "page_size": 27},
                 timeout=httpx.Timeout(30, connect=8),
             )
             response.raise_for_status()
