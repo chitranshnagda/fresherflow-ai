@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import os
 import smtplib
 from datetime import UTC, datetime, timedelta
 
@@ -69,20 +70,22 @@ def send_message_alerts():
         )).all()
     with httpx.Client(timeout=12) as client:
         for subject, channel in keys:
-            if not enabled(channel):
+            if channel == "telegram":
+                if not os.getenv("TELEGRAM_BOT_TOKEN"):
+                    continue
+            elif not enabled(channel):
                 continue
             with Session(engine) as db, db.begin():
                 subscription = db.get(MessageSubscription, (subject, channel), with_for_update=True)
                 if not subscription or not subscription.destination:
                     continue
-                end = datetime.fromisoformat(subscription.since) + INTERVAL["daily"]
-                if now < end:
+                if now < datetime.fromisoformat(subscription.since) + INTERVAL["daily"]:
                     continue
-                jobs = matching_jobs(db, subject, subscription.since, end)
+                jobs = matching_jobs(db, subject, subscription.since, now)
                 if jobs:
                     try:
                         deliver_message(client, subscription, jobs)
                     except (httpx.HTTPError, ValueError, KeyError):
                         log.warning("A digest was not accepted by %s", channel)
                         continue
-                subscription.since = end.isoformat()
+                subscription.since = now.isoformat()

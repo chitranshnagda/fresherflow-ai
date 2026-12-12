@@ -27,8 +27,6 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.JOB_SYNC_DATABASE_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_BOT_USERNAME: ${{ vars.TELEGRAM_BOT_USERNAME }}
-          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
         run: |
           python - <<'PY'
           import logging
@@ -37,7 +35,7 @@ jobs:
           logging.basicConfig(level=logging.INFO, format="%(message)s")
           logging.getLogger("httpx").setLevel(logging.WARNING)
 
-          required = ("DATABASE_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_USERNAME", "TELEGRAM_WEBHOOK_SECRET")
+          required = ("DATABASE_URL", "TELEGRAM_BOT_TOKEN")
           missing = [name for name in required if not os.getenv(name)]
           if missing:
               raise SystemExit("Configure GitHub Actions Telegram delivery settings: " + ", ".join(missing))
