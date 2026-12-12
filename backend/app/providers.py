@@ -189,6 +189,34 @@ class SearchFeed:
                 params={"app_id": self.app_id, "app_key": self.key, "what": self.query, "results_per_page": 50},
             )
             result_key = "results"
+        elif self.namespace == "indeed46":
+            response = client.get(
+                "https://indeed46.p.rapidapi.com/job",
+                headers={
+                    "X-RapidAPI-Key": self.key,
+                    "X-RapidAPI-Host": "indeed46.p.rapidapi.com",
+                },
+                params={"start": 0, "end": 0, "country": "IN", "sort": -1, "page_size": 27},
+                timeout=httpx.Timeout(30, connect=8),
+            )
+            response.raise_for_status()
+            payload = response.json()
+            rows = payload if isinstance(payload, list) else next(
+                (payload.get(field) for field in ("jobs", "results", "data", "items") if isinstance(payload.get(field), list)),
+                None,
+            ) if isinstance(payload, dict) else None
+            if rows is None:
+                log.info("Indeed API response fields: %s", ", ".join(
+                    key for key in sorted(payload) if re.fullmatch(r"[A-Za-z_]{1,40}", key)
+                ) if isinstance(payload, dict) else type(payload).__name__)
+                raise ValueError("Unexpected Indeed response")
+            accepted = [job for row in rows if isinstance(row, dict) and (job := self.normalize(row))]
+            log.info("Indeed API returned %s rows; %s passed import rules.", len(rows), len(accepted))
+            if rows and not accepted and isinstance(rows[0], dict):
+                log.info("Indeed API job fields: %s", ", ".join(
+                    key for key in sorted(rows[0]) if re.fullmatch(r"[A-Za-z_]{1,40}", key)
+                ))
+            return accepted
         elif self.namespace == "linkedin_job_api":
             response = client.get(
                 "https://linkedin-job-search-api.p.rapidapi.com/active-jb",
@@ -300,12 +328,13 @@ class SearchFeed:
         title = row.get("job_title") or row.get("title")
         job_id = row.get("job_id") or row.get("id") or row.get("linkedin_id")
         url = row.get("job_apply_link") or row.get("apply_url") or row.get("link") or row.get("redirect_url")
-        if self.namespace == "linkedin_job_api":
+        if self.namespace in {"linkedin_job_api", "indeed46"}:
             url = url or row.get("url") or row.get("job_url")
+            job_id = job_id or url
             job_id = job_id or url
 
         third_party = False
-        if self.namespace == "linkedin_job_api":
+        if self.namespace in {"linkedin_job_api", "indeed46"}:
             third_party = True
         if self.namespace == "jsearch":
             primary = url
@@ -325,12 +354,16 @@ class SearchFeed:
             or not (early_career_level or EARLY_CAREER.search(title))
         ):
             return None
-        company = row.get("employer_name") or row.get("company") or row.get("company_name") or row.get("organization")
+        company = row.get("employer_name") or row.get("company") or row.get("company_name") or row.get("organization") or row.get("companyName")
         if isinstance(company, dict):
             company = company.get("display_name")
         if not isinstance(company, str) or not company.strip():
             return None
         location = row.get("job_location") or row.get("location") or row.get("job_location_name")
+        if self.namespace == "indeed46" and not re.search(r"\bindia\b", str(location or row.get("jobLocation") or ""), re.I):
+            return None
+        if self.namespace == "indeed46":
+            location = location or row.get("jobLocation")
         if self.namespace == "linkedin_job_api":
             location = row.get("locations_normalized") or row.get("locations") or location
             if isinstance(location, list):
@@ -354,7 +387,7 @@ class SearchFeed:
             if self.country == "in" and country.lower() in {"in", "india"}:
                 if not re.search(r"\bindia\b", str(location or ""), re.I):
                     location = f"{location}, India" if location else "India"
-        description = normalize_text(str(row.get("job_description") or row.get("description") or row.get("description_text") or row.get("snippet") or ""))
+        description = normalize_text(str(row.get("job_description") or row.get("description") or row.get("description_text") or row.get("jobDescription") or row.get("snippet") or ""))
         if EXPERIENCED.search(description):
             return None
         kind = "Internship" if re.search(r"\bintern(?:ship)?\b", title, re.I) else "Unspecified"
@@ -396,7 +429,8 @@ def configured_search_feeds() -> list[SearchFeed]:
         "www.glassdoor.co.in", "www.simplyhired.co.in",
     }) if os.getenv("JSEARCH_ALLOW_JOB_BOARDS", "").lower() == "true" else frozenset()
     linkedin_key = os.getenv("LINKEDIN_JOB_API_KEY", "").strip()
-    if not hosts and not board_hosts and not linkedin_key:
+    indeed_key = os.getenv("INDEED_API_KEY", "").strip()
+    if not hosts and not board_hosts and not linkedin_key and not indeed_key:
         return []
     country = os.getenv("AGGREGATOR_COUNTRY", "in").lower()
     if not re.fullmatch(r"[a-z]{2}", country):
@@ -419,6 +453,11 @@ def configured_search_feeds() -> list[SearchFeed]:
             if name == "jooble" and not re.fullmatch(r"[A-Za-z0-9_-]+", key):
                 raise ValueError("Invalid JOOBLE_API_KEY format")
             feeds.append(SearchFeed(name, source_query, key, hosts, app_id, country, board_hosts=allowed_boards))
+    if indeed_key:
+        feeds.append(SearchFeed(
+            "indeed46", "", indeed_key, hosts, country=country,
+            board_hosts=frozenset({"www.indeed.com", "in.indeed.com", "indeed.com"}),
+        ))
     if linkedin_key:
         feeds.append(SearchFeed(
             "linkedin_job_api", "", linkedin_key, hosts, country=country,
