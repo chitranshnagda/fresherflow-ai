@@ -156,6 +156,9 @@ class SearchFeed:
             return self.fetch_results(client)
         except httpx.HTTPStatusError as error:
             status = error.response.status_code
+            if self.namespace == "linkedin_job_api" and status == 429:
+                log.warning("LinkedIn API monthly quota reached; skipping this optional feed.")
+                return []
             explanation = {
                 400: "Check provider search parameters.",
                 401: "Check the API key.",
