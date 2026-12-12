@@ -1,6 +1,11 @@
 name: Send Telegram job alerts
 on:
   workflow_dispatch:
+    inputs:
+      send_test_message:
+        description: Send one Telegram connection test instead of checking job alerts
+        type: boolean
+        default: false
   schedule:
     - cron: '17 6 * * *'
 permissions:
@@ -27,6 +32,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.JOB_SYNC_DATABASE_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SEND_TEST_MESSAGE: ${{ inputs.send_test_message }}
         run: |
           python - <<'PY'
           import logging
@@ -39,6 +45,29 @@ jobs:
           missing = [name for name in required if not os.getenv(name)]
           if missing:
               raise SystemExit("Configure GitHub Actions Telegram delivery settings: " + ", ".join(missing))
+
+          if os.getenv("SEND_TEST_MESSAGE") == "true":
+              import httpx
+              from sqlalchemy import select
+              from sqlalchemy.orm import Session
+              from app.db import MessageSubscription, engine
+
+              with Session(engine) as db:
+                  chats = db.scalars(select(MessageSubscription.destination).where(
+                      MessageSubscription.channel == "telegram",
+                      MessageSubscription.destination.is_not(None),
+                  )).all()
+              if len(chats) != 1:
+                  raise SystemExit(f"Expected one linked Telegram chat, found {len(chats)}; no test message sent")
+              with httpx.Client(timeout=12) as client:
+                  response = client.post(
+                      f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendMessage",
+                      json={"chat_id": chats[0], "text": "FresherFlow test: Telegram job alerts are connected."},
+                  )
+              if response.status_code != 200 or not response.json().get("ok"):
+                  raise SystemExit(f"Telegram rejected the test message (HTTP {response.status_code})")
+              print("Telegram accepted one test message.")
+              raise SystemExit(0)
 
           from app.alerts import send_message_alerts
           summary = send_message_alerts()
